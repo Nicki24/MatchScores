@@ -2,8 +2,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
 import { db } from "../db";
-import { buildDiagnostic, diagnosticFileName, RawSummary, type ProvablyFairReport } from "../core/diagnostic";
+import { buildDiagnostic, diagnosticFileName, RawSummary, type Bet261AdapterStats, type PeriodicityTestReport, type ProvablyFairReport } from "../core/diagnostic";
 import { marketsOf } from "../core/analysis";
+import { detectBet261, normalizeBet261 } from "../core/normalize/bet261Adapter";
+import { playedRounds } from "../core/predict";
 import { METHOD_LABELS, retainedMethod, scoreMethods, type MethodScore } from "../core/quality";
 import { renormalize, setSetting } from "../core/store";
 import { APP_VERSION, metas, requestCollectorShot, saveFile, setDemo, toast, useRuntime } from "../runtime";
@@ -212,18 +214,30 @@ export function SettingsPage() {
   const [withShot, setWithShot] = useSetting("diagShot", true);
   const [progress, setProgress] = useState<string>();
   const [pf, setPf] = useState<ProvablyFairReport>();
+  const [peri, setPeri] = useState<PeriodicityTestReport>();
   const counts = useLiveQuery(async () => ({ raw: await db.raw_captures.count(), matches: await db.matches.count(), odds: await db.odds.count(), standings: await db.standings.count() }), []);
 
   const createDiagnostic = async () => {
     setProgress("Préparation du relevé…");
     const since = new Date(Date.now() - 6 * 3600_000).toISOString();
     const raw = new RawSummary();
+    const bet261Stats: Bet261AdapterStats = { detectedCaptures: 0, parsedMatchesFromPlayouts: 0, parseErrors: [] };
     await db.raw_captures
       .where("captured_at")
       .above(since)
       .each((r) => {
-        if (r.source_id === "bet261") raw.add(r);
+        if (r.source_id !== "bet261") return;
+        raw.add(r);
+        if (r.kind !== "dom" && detectBet261({ url: r.url, body: r.payload })) {
+          bet261Stats.detectedCaptures++;
+          try {
+            bet261Stats.parsedMatchesFromPlayouts += normalizeBet261({ url: r.url, body: r.payload, id: r.id }).playoutsParsedCount;
+          } catch (e) {
+            if (bet261Stats.parseErrors.length < 20) bet261Stats.parseErrors.push({ url: r.url, message: (e as Error).message });
+          }
+        }
       });
+    const playedOutcomes = playedRounds(await db.matches.where("source_id").equals("bet261").toArray());
     const cycles = await db.cycles
       .where("started_at")
       .above(since)
@@ -239,8 +253,11 @@ export function SettingsPage() {
       metas,
       counts: { matches: counts?.matches ?? 0, odds: counts?.odds ?? 0, standings: counts?.standings ?? 0 },
       screenshot,
+      playedOutcomes,
+      bet261Stats,
     });
     setPf(report.provablyFair);
+    setPeri(report.periodicityTest);
     saveFile(diagnosticFileName(), "application/json", JSON.stringify(report, null, 1));
     setProgress(undefined);
     if (!rt.native) toast("Relevé téléchargé");
@@ -317,6 +334,38 @@ export function SettingsPage() {
           )}
         </Card>
       </Section>
+
+      {peri && (
+        <Section title="Test périodicité (Test B)">
+          <Card className="p-4" data-testid="periodicity-test">
+            {(() => {
+              const r = peri.result;
+              const detected = r?.verdict === "STRUCTURE_DETECTED";
+              return (
+                <>
+                  <div className="flex items-center gap-2">
+                    <span className={cx("rounded px-2 py-0.5 text-xs font-medium", detected ? "bg-emerald-600 text-white" : "bg-slate-700 text-slate-200")}>
+                      {r ? (detected ? "STRUCTURE_DETECTED" : "NULL_EXPECTED") : "échantillon insuffisant"}
+                    </span>
+                    <span className="text-xs text-slate-400">{peri.sampleSizePlayedMatches} matchs joués</span>
+                  </div>
+                  {r && (
+                    <ul className="mt-2 space-y-0.5 text-xs text-slate-400 tabular">
+                      <li>meilleur k : {r.bestK ?? "—"} · I(O;B) = {r.bestStat.toFixed(4)} nats</li>
+                      <li>p brute = {r.pRaw.toFixed(4)} · p Bonferroni = {r.pCorrBonferroni.toFixed(4)} ({r.candidatesScanned.length} k testés)</li>
+                      <li>confirmé hors échantillon : {r.outOfSampleConfirmed ? "oui" : "non"}</li>
+                    </ul>
+                  )}
+                  <p className="mt-2 text-xs text-slate-500">
+                    Vérité de fond : si ce test reste NULL_EXPECTED (ou non confirmé hors échantillon), aucune structure exploitable n'existe et
+                    E[gain] = −marge du bookmaker pour toute mise. Détails dans le relevé (section <code>periodicityTest</code>).
+                  </p>
+                </>
+              );
+            })()}
+          </Card>
+        </Section>
+      )}
 
       <Section title="Données">
         <Card className="space-y-3 p-4">

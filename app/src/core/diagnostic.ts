@@ -3,6 +3,7 @@
  * WebSockets, texte affiché, résultat de la lecture), à envoyer pour écrire
  * l'adaptateur dédié. Taille limitée, aucune donnée de compte (filtrée à la source).
  */
+import { scanRoundPeriodicity, type PermScanResult, type PlayedRound } from "./predictPeriodicity";
 import { PF_TOKENS, scanProvablyFair } from "./provablyFair";
 import type { CycleLog, RawCapture } from "./types";
 
@@ -107,6 +108,36 @@ export interface DiagnosticInput {
   metas: CollectorMeta[];
   counts: { matches: number; odds: number; standings: number };
   screenshot?: string;
+  /** Issues des matchs joués (triées par round) pour le Test B de périodicité. */
+  playedOutcomes?: PlayedRound[];
+  /** Compteurs de l'adaptateur dédié bet261 (point A/L2). */
+  bet261Stats?: Bet261AdapterStats;
+}
+
+export interface Bet261AdapterStats {
+  detectedCaptures: number;
+  parsedMatchesFromPlayouts: number;
+  parseErrors: { url: string; message: string }[];
+}
+
+export interface PeriodicityTestReport {
+  ranAtIso: string;
+  sampleSizePlayedMatches: number;
+  scanParams: { M: number; kMax: number | "auto"; trainFraction: number };
+  result: PermScanResult | null;
+}
+
+const PERIODICITY_PARAMS = { M: 1000, trainFraction: 0.6 } as const;
+
+function runPeriodicity(played?: PlayedRound[]): PeriodicityTestReport {
+  const n = played?.length ?? 0;
+  const result = played && n >= 30 ? scanRoundPeriodicity(played, { M: PERIODICITY_PARAMS.M, trainFraction: PERIODICITY_PARAMS.trainFraction }) : null;
+  return {
+    ranAtIso: new Date().toISOString(),
+    sampleSizePlayedMatches: n,
+    scanParams: { M: PERIODICITY_PARAMS.M, kMax: "auto", trainFraction: PERIODICITY_PARAMS.trainFraction },
+    result,
+  };
 }
 
 export function buildDiagnostic(input: DiagnosticInput) {
@@ -145,6 +176,8 @@ export function buildDiagnostic(input: DiagnosticInput) {
     collector: { url: input.collectorUrl, events: [...metas.values()].slice(-200) },
     totals: { ...input.counts, rawCaptures: summary.total, cycles: input.cycles.length, errors: input.cycles.filter((c) => c.error).length },
     provablyFair,
+    periodicityTest: runPeriodicity(input.playedOutcomes),
+    bet261AdapterStats: input.bet261Stats ?? { detectedCaptures: 0, parsedMatchesFromPlayouts: 0, parseErrors: [] },
     endpoints,
     websockets,
     pages,

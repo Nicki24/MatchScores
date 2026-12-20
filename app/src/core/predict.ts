@@ -7,6 +7,7 @@
  */
 import { marketsOf, type MarketOdds } from "./analysis";
 import { teamKey } from "./normalize/util";
+import { buildConditionalTriple, scanRoundPeriodicity, type Outcome, type PlayedRound } from "./predictPeriodicity";
 import type { MatchRow, OddsRow } from "./types";
 
 export interface ScoreProbability {
@@ -294,3 +295,24 @@ export function backtest(finished: MatchRow[], oddsOf: (key: string) => OddsRow[
 
 /** Probabilité que plusieurs pronostics indépendants passent tous (pari combiné). */
 export const combined = (probabilities: number[]) => probabilities.reduce((a, p) => a * p, 1);
+
+/** Historique joué → rounds {roundId, outcome} triés, pour le test de périodicité. */
+export function playedRounds(history: MatchRow[]): PlayedRound[] {
+  return history
+    .filter((m) => m.status === "finished" && m.home_score != null && m.away_score != null && m.round != null)
+    .map((m) => ({ roundId: m.round!, outcome: (m.home_score! > m.away_score! ? "H" : m.home_score === m.away_score ? "D" : "A") as Outcome, startTimeSec: m.kickoff_at ? Math.floor(Date.parse(m.kickoff_at) / 1000) : undefined }))
+    .sort((a, b) => a.roundId - b.roundId);
+}
+
+/**
+ * Branche de structure exploitable (Test B). Renvoie une loi {p1,pX,p2} pour le prochain round
+ * UNIQUEMENT si une périodicité survit à la permutation Bonferroni-corrigée ET à la confirmation
+ * hors échantillon. Sinon null : le pronostic reste fondé sur les cotes (predict()).
+ * Sur données réelles d'un RNG serveur, renvoie null — c'est le résultat attendu, pas un échec.
+ */
+export function exploitableStructure(history: MatchRow[], alpha = 0.05): { p1: number; pX: number; p2: number } | null {
+  const played = playedRounds(history);
+  const r = scanRoundPeriodicity(played, { alpha });
+  if (r.verdict !== "STRUCTURE_DETECTED" || r.bestK == null) return null;
+  return buildConditionalTriple(played, r.bestK);
+}

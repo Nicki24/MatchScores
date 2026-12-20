@@ -45,6 +45,23 @@ du site, une fois la marge du bookmaker retirée (`app/src/core/predict.ts`) :
 Rien ne peut prévoir le tirage : à long terme, chaque mise perd en moyenne la marge du bookmaker, quel que soit le
 pronostic. Le bilan permet de le vérifier sur les matchs réellement relevés.
 
+### Recherche de prédiction (avant diffusion)
+
+Des tests sont faits pour savoir si l'historique permet de prédire les résultats **avant** leur diffusion. Chacun est
+falsifiable et sa sortie figure dans le relevé de diagnostic (Plus → Réglages → Créer le relevé) :
+
+- **A — graine côté client** (`app/src/core/provablyFair.ts`) : recherche dans les réponses capturées d'un champ
+  `serverSeed`/`clientSeed`/`seed`/`nonce`/`resultHash` (schéma « provably-fair »). Relevé du 20/12 : **aucun** — le
+  résultat (`/round/{N}/playout`) arrive déjà calculé côté serveur, sans état du générateur.
+- **B — périodicité sur l'index de round** (`app/src/core/predictPeriodicity.ts`) : information mutuelle
+  `I(issue ; round mod k)`, loi nulle par permutation, correction de Bonferroni, **et** confirmation hors échantillon
+  (G-test sur les derniers rounds). Le verdict n'est `STRUCTURE_DETECTED` que si les deux garde-fous passent ; sinon
+  `NULL_EXPECTED`. La branche n'influence le pronostic que si une structure est confirmée (`predict.ts::exploitableStructure`).
+- **C — graine temporelle** : sans matière — les résultats ne portent pas d'horodatage de génération en millisecondes.
+
+> **Vérité de fond inchangée : si le Test B revient null ou non confirmé hors échantillon, aucune branche exploitable
+> n'existe et E[gain] = −marge du bookmaker pour toute mise.**
+
 ## Pourquoi le collecteur tourne sur le téléphone
 
 Le cahier des charges prévoyait un worker sur Railway/Render. Phase 1 (exploration, 19/10/2026) :
@@ -74,7 +91,7 @@ raw_captures (brut horodaté) ───────────► adaptateurs n
 | Cahier des charges | Réalisation |
 | --- | --- |
 | Tables `sources`, `raw_captures`, `matches`, `odds`, `standings` | Mêmes tables, dans la base locale (IndexedDB) : `app/src/core/store.ts`. Pour ménager le téléphone, une capture brute n'est gardée que si sa lecture apporte du nouveau (une page dont seul le compte à rebours change n'est pas ré-enregistrée), les réponses illisibles par échantillons ; 3 jours et 3 000 captures au plus |
-| Contrat d'adaptateur `{ matches, odds, standings }`, upsert sur `(source_id, external_id)` | `app/src/core/normalize/` ; un même match vu par plusieurs méthodes est fusionné (aucun doublon) |
+| Contrat d'adaptateur `{ matches, odds, standings }`, upsert sur `(source_id, external_id)` | `app/src/core/normalize/` ; un même match vu par plusieurs méthodes est fusionné (aucun doublon). Lecture **dédiée bet261** (`normalize/bet261Adapter.ts`) des réponses `/api/instantleagues/` : liste + cotes, `playout` (résultats = timeline de buts → score final), `ranking` (classement) ; le reste repasse par l'adaptateur générique |
 | F1–F4 matchs, cotes horodatées, scores, classement | Collecte continue tant que la page est ouverte ; une ligne de cote par changement et par méthode |
 | F5 affichage | Onglets Matchs (détail : cotes, probabilités sans marge, pronostic, forme, confrontations), Pronos, Résultats, Classement |
 | F6 sources | Réglages → Sources (activer/désactiver) |
