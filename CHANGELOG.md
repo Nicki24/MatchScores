@@ -1,5 +1,22 @@
 # Journal des modifications
 
+## 2026-12-20 (correctif pronos obsolètes)
+
+Les matchs déjà joués pouvaient rester dans l'onglet Pronos à la 2ᵉ analyse, et la liste ne se
+mettait pas toujours à jour. Deux causes conjuguées, corrigées :
+
+- **`normalize/bet261Adapter.ts`** : `parseListMatch`/`parsePlayoutMatch` ignoraient `expectedStart` ;
+  `kickoff_at` restait donc toujours indéfini pour la source bet261 (régression vs adaptateur générique).
+  Désormais `expectedStart` (+ `startTime`/`startDate`/… en repli) → `kickoff_at` via `parseTime`
+  (la sentinelle `0001-01-01` des journées passées reste ignorée, année < 2000).
+- **`ui/PredictionsPage.tsx`** : le filtre « à venir » reposait sur `status==="scheduled"` **et la
+  fraîcheur de `updated_at`** (fenêtre 20 min), jamais sur l'heure de coup d'envoi — il ne pouvait
+  pas écarter un match déjà commencé dont le playout n'avait pas encore été capturé. Nouveau filtre
+  priorisé : coup d'envoi connu ⇒ doit être futur ; sinon journée strictement au-delà de la frontière
+  des journées jouées/en cours (`playedFrontier`) avec garde de fraîcheur ; sinon repli fraîcheur
+  (lignes texte/DOM floues). Le store (`applyBatch`) était déjà correct (statut monotone) : pas touché.
+- Test : `tests/unit/bet261Adapter.test.ts` couvre le mapping `expectedStart` → `kickoff_at` et le rejet de la sentinelle.
+
 ## 2026-12-20 (lot U)
 
 Estimateur d'issue multi-signaux calibré (cotes + Poisson + Elo + Markov), en un lot.

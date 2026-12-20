@@ -53,6 +53,16 @@ describe("normalizeBet261 — liste (a) + cotes (c)", () => {
     expect(b.matches).toHaveLength(1);
     expect(b.matches[0]).toMatchObject({ external_id: "88215407", home_team: "Leeds", away_team: "A. Villa", round: 32, status: "scheduled" });
   });
+  it("mappe un expectedStart réel vers kickoff_at, ignore la date sentinelle 0001", () => {
+    // La sentinelle « 0001-01-01T00:00:00Z » (journées passées) ⇒ pas d'horodatage exploitable.
+    expect(b.matches[0].kickoff_at).toBeUndefined();
+    // Un expectedStart réel (journée imminente) ⇒ kickoff_at ISO, condition du filtre « à venir ».
+    const future = normalizeBet261({
+      url: `${EP}/round/33`,
+      body: JSON.stringify({ matches: [{ id: 99, round: "33", name: "A vs B", expectedStart: "2026-12-20T18:30:00Z" }] }),
+    });
+    expect(future.matches[0].kickoff_at).toBe("2026-12-20T18:30:00.000Z");
+  });
   it("convertit 1X2, DC, CS, BTTS et ignore les marchés hors périmètre", () => {
     const one = b.odds.filter((o) => o.market === "1X2");
     expect(one).toEqual([

@@ -14,7 +14,7 @@
  *      { teams: [ { name, points, position, history:["Won","Draw","Lost",…], won, lost, draw } ] }
  *      (pas de buts pour/contre : goals_for/against = 0, inconnus de la source).
  */
-import { classifyMarket, isObj, normalizeSelection, parseOdds, parseRound, pick } from "./util";
+import { classifyMarket, isObj, normalizeSelection, parseOdds, parseRound, parseTime, pick } from "./util";
 import type { MatchInput, NormalizedBatch, OddsInput, StandingInput } from "../types";
 
 const HOST = "hg-event-api-prod.sporty-tech.net";
@@ -93,6 +93,9 @@ function parseListMatch(m: Record<string, unknown>, batch: Bet261Batch): void {
     round: parseRound(pick(m, ["round", "roundNumber"])),
     home_team: home ?? vs?.[0] ?? "",
     away_team: away ?? vs?.[1] ?? "",
+    // Heure de coup d'envoi : indispensable pour écarter des pronos les matchs déjà commencés
+    // quand le résultat (playout) n'a pas encore été capturé.
+    kickoff_at: parseTime(pick(m, ["expectedStart", "startTime", "startDate", "scheduledStart", "estimatedStartDate", "kickoff"])),
     status: "scheduled",
   };
   batch.matches.push(match);
@@ -110,6 +113,7 @@ function parsePlayoutMatch(m: Record<string, unknown>, round: number | undefined
     round,
     home_team: "", // le nom vient de la liste (forme a) ; fusionné par alias (external_id) côté store
     away_team: "",
+    kickoff_at: parseTime(pick(m, ["expectedStart", "startTime", "startDate", "scheduledStart", "kickoff"])),
     status: "finished",
     home_score: home,
     away_score: away,
