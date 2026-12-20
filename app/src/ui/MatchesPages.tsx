@@ -87,9 +87,9 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
               const main = markets.find((x) => x.market === "1X2") ?? markets.find((x) => x.market === "12");
               const fav = favourite(markets);
               return (
-                <Card key={m.key} className="p-3" onClick={() => onOpen(m.key)}>
-                  <div data-testid="match-card" className="flex items-center gap-3">
-                    <div className="w-12 shrink-0 text-center text-xs text-slate-400">
+                <Card key={m.key} className="min-w-0 overflow-hidden p-3" onClick={() => onOpen(m.key)}>
+                  <div data-testid="match-card" className="flex min-w-0 items-center gap-2">
+                    <div className="w-11 shrink-0 text-center text-xs text-slate-400">
                       {m.status === "live" ? (
                         <Pill tone="red">
                           <Radio className="h-3 w-3" /> Direct
@@ -107,13 +107,13 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
                       </div>
                     </div>
                     {m.status === "live" && m.home_score != null && (
-                      <div className="text-lg font-bold tabular">
+                      <div className="shrink-0 text-lg font-bold tabular">
                         {m.home_score}-{m.away_score}
                       </div>
                     )}
-                    <div className="flex gap-1">
+                    <div className="flex shrink-0 gap-1">
                       {(main?.selections ?? []).map((s) => (
-                        <div key={s.selection} className="w-12 rounded-lg bg-white/6 py-1 text-center">
+                        <div key={s.selection} className="w-11 rounded-lg bg-white/6 py-1 text-center">
                           <div className="text-[10px] text-slate-400">{s.selection}</div>
                           <div className="text-sm font-bold tabular" data-testid={`odd-${s.selection}`}>
                             {s.value.toFixed(2)}
@@ -125,9 +125,9 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
                   {main && (
                     <div className="mt-2.5">
                       <ProbBar parts={main.selections.map((s) => ({ label: s.selection, value: s.probability, color: COLORS[s.selection] ?? "#a5b4fc" }))} />
-                      <div className="mt-1 flex justify-between text-[11px] text-slate-400 tabular">
+                      <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-[11px] text-slate-400 tabular">
                         {main.selections.map((s) => (
-                          <span key={s.selection}>
+                          <span key={s.selection} className="whitespace-nowrap">
                             <span style={{ color: COLORS[s.selection] }}>●</span> {s.selection} {pct(s.probability)}
                           </span>
                         ))}
@@ -135,7 +135,7 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
                     </div>
                   )}
                   {fav && (
-                    <div className="mt-1.5 text-[11px] text-slate-500">
+                    <div className="mt-1.5 truncate text-[11px] text-slate-500">
                       Plus probable selon la cote : <span className="text-slate-300">{selectionLabel(fav.market, fav.selection, m)}</span> ({pct(fav.probability)})
                     </div>
                   )}

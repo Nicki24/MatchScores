@@ -5,7 +5,9 @@
  */
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyBatch, ensureSources, ingestCapture, MatchScoresDB, pruneStorage } from "../../app/src/core/store";
+import { applyBatch, BET261_ODDS_REPAIR, ensureSources, getSetting, ingestCapture, MatchScoresDB, pruneStorage, repairBet261Odds } from "../../app/src/core/store";
+import { marketsOf } from "../../app/src/core/analysis";
+import { REAL_BET_TYPES } from "./fixtures/bet261BetTypes";
 import { nextRoundUpcoming } from "../../app/src/core/upcoming";
 import { buildPlayoutUrls } from "../../app/src/core/replayPlan";
 
@@ -101,5 +103,47 @@ describe("flux bet261 réel", () => {
     expect((await all()).map((m) => m.home_team)).toEqual(["Fulham"]);
     expect(await db.aliases.get("bet261|junk")).toBeUndefined();
     expect(await db.aliases.get("bet261|20")).toBeDefined();
+  });
+
+  it("répare les cotes API polluées déjà stockées (relecture des captures), garde les cotes écran (D)", async () => {
+    const ko = T0 + 90_000;
+    const match = { ...apiMatch(7, 34, "Everton", "Liverpool", [3.69, 3.61, 1.95]), eventBetTypes: REAL_BET_TYPES() };
+    await ingest(`${API}/8035/matches`, { rounds: [{ expectedStart: iso(ko), roundNumber: 34, matches: [match] }] }, T0);
+    const [m] = await all();
+    // Lignes héritées de l'ancien classement : FTTS / mi-temps / HT/FT rangés dans 1X2
+    const at = iso(T0);
+    await db.odds.bulkAdd([
+      { match_key: m.key, market: "1X2", selection: "1", value: 2.2, captured_at: at, method: "C" },
+      { match_key: m.key, market: "1X2", selection: "X", value: 2.05, captured_at: at, method: "C" },
+      { match_key: m.key, market: "1X2", selection: "1/X", value: 15, captured_at: at, method: "C" },
+      { match_key: m.key, market: "1X2", selection: "X et aucun but", value: 14, captured_at: at, method: "C" },
+      { match_key: m.key, market: "CS", selection: "1:15", value: 4.1, captured_at: at, method: "C" },
+      { match_key: m.key, market: "1X2", selection: "1", value: 3.7, captured_at: iso(T0 - 5000), method: "D" },
+    ]);
+    await repairBet261Odds(db);
+    const rows = await db.odds.where("match_key").equals(m.key).toArray();
+    const api = rows.filter((r) => r.method === "C");
+    expect(api.filter((r) => r.market === "1X2").map((r) => `${r.selection}=${r.value}`)).toEqual(["1=3.69", "X=3.61", "2=1.95"]);
+    expect(api.some((r) => r.selection === "1/X" || r.selection === "1:15" || r.selection === "X et aucun but")).toBe(false);
+    expect(rows.filter((r) => r.method === "D")).toHaveLength(1);
+    expect(await getSetting(db, BET261_ODDS_REPAIR, false)).toBe(true);
+    const main = marketsOf(rows).find((x) => x.market === "1X2")!;
+    expect(main.selections.map((x) => x.selection)).toEqual(["1", "X", "2"]);
+    // Une seule fois : une ligne ajoutée ensuite n'est plus touchée
+    await db.odds.add({ match_key: m.key, market: "1X2", selection: "1", value: 9, captured_at: iso(T0 + 1000), method: "C" });
+    await repairBet261Odds(db);
+    expect(await db.odds.where("match_key").equals(m.key).filter((r) => r.value === 9).count()).toBe(1);
+  });
+});
+
+describe("marketsOf : issues hors marché écartées", () => {
+  it("ignore « 1/X », « X et aucun but » dans 1X2 et « 1:15 » dans CS", () => {
+    const r = (market: string, selection: string, value: number) => ({ match_key: "k", market, selection, value, captured_at: iso(T0), method: "C" as const });
+    const ms = marketsOf([r("1X2", "1", 2), r("1X2", "X", 3.4), r("1X2", "2", 3.6), r("1X2", "1/X", 15), r("1X2", "X et aucun but", 14), r("CS", "1:0", 7), r("CS", "1:15", 4)]);
+    const main = ms.find((x) => x.market === "1X2")!;
+    expect(main.selections.map((x) => x.selection)).toEqual(["1", "X", "2"]);
+    expect(main.selections.reduce((a, x) => a + x.probability, 0)).toBeCloseTo(1);
+    expect(main.selections[0].probability).toBeGreaterThan(0.4);
+    expect(ms.find((x) => x.market === "CS")!.selections.map((x) => x.selection)).toEqual(["1:0"]);
   });
 });

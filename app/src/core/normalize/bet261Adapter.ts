@@ -63,22 +63,71 @@ function finalScore(goals: unknown): { home: number; away: number } {
   return { home: typeof h === "number" ? h : 0, away: typeof a === "number" ? a : 0 };
 }
 
-/** Cotes d'un match depuis eventBetTypes. */
+/**
+ * Marchés « plein temps » dont les noms bet261 piègent le classement générique (relevé 20/12) :
+ * « Mi-tps 1X2 », « HT/FT » (1/1, 1/X…), « 1X2 & G/NG », « FTTS » (1 | 2 | Pas de but), « Mi-tps CS »,
+ * « Minute du premier but » (1-15…), « 2ème mi-tps - CS », « Total equipe domicile », « 1X2 & Total »…
+ * étaient rangés dans 1X2 / CS / BTTS / OU2.5 et écrasaient les vraies cotes du match.
+ * Règle : on écarte tout marché de période, d'équipe ou combiné, puis on exige la forme exacte du marché.
+ */
+const PARTIAL_MARKET = /(mi[\s-]*t(em)?ps|1[èe]re|2[èe]me|half|\bht\b|ht\s*\/\s*ft|domicile|ext[ée]rieur|&|minute|ftts|premier but|multi|pair|impair|total de buts)/i;
+const OU_LABEL = /^\s*([<>]|over|under|plus|moins)\s*(\d+[.,]5)?\s*$/i;
+
+/** Marché bet261 retenu pour (nom, issues, contexte) — null si hors périmètre ou de forme inattendue. */
+export function bet261Market(name: string, labels: string[], context?: string): string | null {
+  const n = name.trim();
+  if (PARTIAL_MARKET.test(n)) return null;
+  const ls = labels.map((l) => l.trim().toLowerCase());
+  // Plus/moins plein temps : nom « +/- », ligne dans betTypeContext {"total":"2.5"} ou dans les issues « > 2.5 »
+  if (/^\+\s*\/\s*-$/.test(n) || /^(over|under|o\/u|plus|moins)/i.test(n)) {
+    if (ls.length !== 2 || !ls.every((l) => OU_LABEL.test(l))) return null;
+    let line: string | undefined;
+    try {
+      const t = context ? (JSON.parse(context) as { total?: unknown }).total : undefined;
+      if (t != null) line = String(t).replace(",", ".");
+    } catch {
+      /* contexte illisible : ligne lue dans les issues */
+    }
+    line ??= ls.join(" ").match(/(\d+[.,]5)/)?.[1]?.replace(",", ".");
+    return line ? `OU${line}` : null;
+  }
+  const market = classifyMarket(n, labels);
+  const ok =
+    market === "1X2" ? ls.length === 3 && ls[0] === "1" && ls[1] === "x" && ls[2] === "2"
+    : market === "DC" ? ls.length === 3 && ls.every((l) => ["1x", "x2", "12"].includes(l.replace(/[\s/]/g, "")))
+    : market === "BTTS" ? ls.length === 2 && ls.every((l) => ["oui", "non", "yes", "no", "gg", "ng"].includes(l))
+    : market === "CS" ? ls.length > 3 && ls.every((l) => /^\d{1,2}\s*[:\-–]\s*\d{1,2}$/.test(l))
+    : false;
+  return ok ? market : null;
+}
+
+/** Issue plus/moins : « > 2.5 » → Over, « < 2.5 » → Under. */
+function ouSelection(label: string, index: number): string {
+  const l = label.trim().toLowerCase();
+  if (/^(>|over|plus)/.test(l)) return "Over";
+  if (/^(<|under|moins)/.test(l)) return "Under";
+  return index === 0 ? "Over" : "Under";
+}
+
+/** Cotes d'un match depuis eventBetTypes (un seul exemplaire par marché : le premier rencontré). */
 function oddsOfMatch(externalId: string, eventBetTypes: unknown, odds: OddsInput[]): void {
   if (!Array.isArray(eventBetTypes)) return;
+  const seen = new Set<string>();
   for (const bt of eventBetTypes) {
     if (!isObj(bt)) continue;
     const name = toStr(pick(bt, ["name", "marketName"])) ?? "";
     const items = pick(bt, ["eventBetTypeItems", "items", "selections"]);
     if (!Array.isArray(items)) continue;
     const labels = items.map((it) => (isObj(it) ? (toStr(pick(it, ["shortName", "name", "label"])) ?? "") : ""));
-    const market = classifyMarket(name, labels);
-    if (!KEEP_MARKETS.has(market)) continue;
+    const ctx = pick(bt, ["betTypeContext", "context"]);
+    const market = bet261Market(name, labels, typeof ctx === "string" ? ctx : isObj(ctx) ? JSON.stringify(ctx) : undefined);
+    if (!market || !KEEP_MARKETS.has(market) || seen.has(market)) continue;
+    seen.add(market);
     items.forEach((it, i) => {
       if (!isObj(it)) return;
       const value = parseOdds(pick(it, ["odds", "value", "price", "decimal"]));
       if (value == null) return;
-      const selection = normalizeSelection(labels[i] || String(i), i, labels.length, market);
+      const selection = market.startsWith("OU") ? ouSelection(labels[i], i) : normalizeSelection(labels[i] || String(i), i, labels.length, market);
       odds.push({ external_id: externalId, market, selection, value });
     });
   }

@@ -32,10 +32,26 @@ export interface MarketOdds {
 const MARKET_ORDER = ["1X2", "12", "DC", "OU0.5", "OU1.5", "OU2.5", "OU3.5", "OU4.5", "OU5.5", "BTTS", "CS"];
 const SELECTION_ORDER = ["1", "X", "2", "1X", "12", "X2", "Over", "Under", "Oui", "Non"];
 
+/**
+ * Issue admise pour un marché connu. Écarte les lignes mal classées (ex. « 1/X » de HT/FT ou
+ * « 1 gagne et les deux équipes marquent » rangés jadis dans 1X2) qui diluaient les probabilités
+ * et débordaient des cartes. Marché inconnu : tout est admis.
+ */
+export function validSelection(market: string, selection: string): boolean {
+  if (market === "1X2") return selection === "1" || selection === "X" || selection === "2";
+  if (market === "12") return selection === "1" || selection === "2";
+  if (market === "DC") return selection === "1X" || selection === "X2" || selection === "12";
+  if (market === "BTTS") return selection === "Oui" || selection === "Non";
+  if (/^OU\d/.test(market)) return selection === "Over" || selection === "Under";
+  if (market === "CS") return /^\d:\d$/.test(selection); // « 1:15 » = tranche de minutes, pas un score
+  return true;
+}
+
 /** Dernières cotes de chaque marché, avec leur historique de changements. */
 export function marketsOf(rows: OddsRow[]): MarketOdds[] {
   const byMarket = new Map<string, Map<string, OddsPoint[]>>();
   for (const r of [...rows].sort((a, b) => a.captured_at.localeCompare(b.captured_at))) {
+    if (!validSelection(r.market, r.selection)) continue;
     const m = byMarket.get(r.market) ?? new Map<string, OddsPoint[]>();
     const h = m.get(r.selection) ?? [];
     if (h.length === 0 || h[h.length - 1].value !== r.value) h.push({ value: r.value, at: r.captured_at });

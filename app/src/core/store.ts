@@ -250,19 +250,7 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
       await db.matches.put(row);
     }
 
-    for (const o of batch.odds) {
-      const matchKey = keys.get(o.external_id) ?? (await db.aliases.get(`${sourceId}|${o.external_id}`))?.key;
-      if (!matchKey) continue;
-      const last = await db.odds
-        .where("[match_key+market+selection]")
-        .equals([matchKey, o.market, o.selection])
-        .filter((x) => x.method === method)
-        .last();
-      // Historique : une ligne par changement de cote et par méthode (F2) — permet de comparer les méthodes entre elles
-      if (!last || last.value !== o.value) {
-        await db.odds.add({ match_key: matchKey, market: o.market, selection: o.selection, value: o.value, captured_at: capturedAt, method });
-      }
-    }
+    await applyOdds(db, sourceId, keys, batch.odds, method, capturedAt);
 
     if (batch.standings.length) {
       const league = batch.standings[0].league ?? (await latestLeague(db, sourceId)) ?? "";
@@ -293,6 +281,57 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
       }
     }
   });
+}
+
+/** Cotes d'un lot, rattachées aux matchs connus (via le lot ou les alias). À appeler dans une transaction incluant odds et aliases. */
+async function applyOdds(db: MatchScoresDB, sourceId: string, keys: Map<string, string>, odds: NormalizedBatch["odds"], method: Method, capturedAt: string) {
+  for (const o of odds) {
+    const matchKey = keys.get(o.external_id) ?? (await db.aliases.get(`${sourceId}|${o.external_id}`))?.key;
+    if (!matchKey) continue;
+    const last = await db.odds
+      .where("[match_key+market+selection]")
+      .equals([matchKey, o.market, o.selection])
+      .filter((x) => x.method === method)
+      .last();
+    // Historique : une ligne par changement de cote et par méthode (F2) — permet de comparer les méthodes entre elles
+    if (!last || last.value !== o.value) {
+      await db.odds.add({ match_key: matchKey, market: o.market, selection: o.selection, value: o.value, captured_at: capturedAt, method });
+    }
+  }
+}
+
+/**
+ * Réparation unique des cotes bet261 lues par l'API (méthodes B/C) : l'ancien classement des marchés rangeait
+ * HT/FT, mi-temps, FTTS, « 1X2 & G/NG »… dans 1X2/CS/BTTS/OU2.5 et écrasait les vraies cotes.
+ * On efface ces lignes puis on relit les captures brutes conservées avec l'adaptateur corrigé (cotes seulement :
+ * les matchs, leurs statuts et leurs dates ne sont pas touchés). Les cotes relevées à l'écran (D) restent.
+ */
+export const BET261_ODDS_REPAIR = "repair.bet261_odds_v1";
+export async function repairBet261Odds(db: MatchScoresDB) {
+  if (await getSetting(db, BET261_ODDS_REPAIR, false)) return;
+  const sourceId = "bet261";
+  await db.transaction("rw", [db.matches, db.odds], async () => {
+    const keys = await db.matches.where("source_id").equals(sourceId).primaryKeys();
+    if (keys.length) await db.odds.where("match_key").anyOf(keys).filter((o) => o.method !== "D").delete();
+  });
+  let lastId = 0;
+  for (;;) {
+    const chunk = await db.raw_captures.where("id").above(lastId).limit(50).toArray();
+    if (!chunk.length) break;
+    lastId = chunk[chunk.length - 1].id!;
+    for (const c of chunk) {
+      const method = KIND_METHOD[c.kind];
+      if (c.source_id !== sourceId || method === "D") continue;
+      let odds: NormalizedBatch["odds"];
+      try {
+        odds = adapterFor(c.source_id)(c).odds;
+      } catch {
+        continue; // capture illisible : ignorée
+      }
+      if (odds.length) await db.transaction("rw", [db.aliases, db.odds], () => applyOdds(db, sourceId, new Map(), odds, method, c.captured_at));
+    }
+  }
+  await setSetting(db, BET261_ODDS_REPAIR, true);
 }
 
 async function latestLeague(db: MatchScoresDB, sourceId: string) {

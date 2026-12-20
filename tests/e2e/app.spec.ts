@@ -146,6 +146,10 @@ test("démo : l'appli s'utilise sans bet261", async ({ page }) => {
   await page.goto(APP);
   await page.getByTestId("go-demo").click();
   await expect(page.getByTestId("match-card")).toHaveCount(10, { timeout: 15_000 });
+  // Rien ne déborde : pas de défilement horizontal de la page, chaque ligne de match tient dans sa carte
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const overflow = await page.getByTestId("match-card").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+  expect(overflow).toBe(0);
   await page.getByTestId("tab-standings").click();
   await expect(page.getByTestId("standings").locator("tbody tr")).toHaveCount(20);
   await page.getByTestId("tab-matches").click();

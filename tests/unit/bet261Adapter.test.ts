@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { detectBet261, normalizeBet261, NormalizationError } from "../../app/src/core/normalize/bet261Adapter";
+import { bet261Market, detectBet261, normalizeBet261, NormalizationError } from "../../app/src/core/normalize/bet261Adapter";
+import { REAL_BET_TYPES } from "./fixtures/bet261BetTypes";
 
 /* [[FIXTURES]] — formes réelles observées (relevé 20/12), valeurs anonymisées/réduites. */
 const EP = "https://hg-event-api-prod.sporty-tech.net/api/instantleagues";
@@ -142,5 +143,31 @@ describe("robustesse", () => {
     const b = normalizeBet261({ url: `${EP}/round/3`, body });
     expect(b.matches[0]).toMatchObject({ home_team: "A", away_team: "B" });
     expect(b.odds.filter((o) => o.market === "1X2")).toHaveLength(3);
+  });
+});
+
+describe("marchés réels bet261 (pièges HT/FT, mi-temps, combinés, équipe, FTTS)", () => {
+  const body = JSON.stringify({ rounds: [{ expectedStart: "2026-12-20T07:57:29Z", roundNumber: 34, matches: [{ id: 7, round: "34", homeTeam: { name: "Everton" }, awayTeam: { name: "Liverpool" }, expectedStart: "0001-01-01T00:00:00Z", eventBetTypes: REAL_BET_TYPES() }] }] });
+  const b = normalizeBet261({ url: `${EP}/8035/matches`, body });
+  const by = (market: string) => b.odds.filter((o) => o.market === market).map((o) => `${o.selection}=${o.value}`);
+
+  it("1X2 = exactement les 3 issues du vrai marché plein temps (cotes non écrasées)", () => {
+    expect(by("1X2")).toEqual(["1=3.69", "X=3.61", "2=1.95"]);
+  });
+  it("DC, BTTS, OU2.5 (« +/- » + betTypeContext) et CS plein temps seulement", () => {
+    expect(by("DC")).toEqual(["1X=1.79", "X2=1.24", "12=1.25"]);
+    expect(by("BTTS")).toEqual(["Oui=1.65", "Non=2.21"]);
+    expect(by("OU2.5")).toEqual(["Over=1.71", "Under=2.1"]);
+    expect(by("CS")).toHaveLength(6);
+    expect(new Set(b.odds.map((o) => o.market))).toEqual(new Set(["1X2", "DC", "CS", "OU2.5", "BTTS"]));
+    expect(b.odds).toHaveLength(3 + 3 + 6 + 2 + 2);
+  });
+  it("bet261Market écarte période, équipe, combinés et formes inattendues", () => {
+    for (const n of ["Mi-tps 1X2", "HT/FT", "1X2 & G/NG", "1X2 & Total", "FTTS", "Total equipe domicile", "G/NG equipe extérieur", "2ème mi-tps - CS", "Minute du premier but", "Les deux équipes marquent / 1ère mi temps"]) {
+      expect(bet261Market(n, ["1", "X", "2"]), n).toBeNull();
+    }
+    expect(bet261Market("1X2", ["1", "2", "Pas de but"])).toBeNull();
+    expect(bet261Market("+/-", ["> 1.5", "< 1.5"], '{"total":"1.5"}')).toBe("OU1.5");
+    expect(bet261Market("+/-", ["> 2.5", "< 2.5"])).toBe("OU2.5");
   });
 });

@@ -1,5 +1,26 @@
 # Journal des modifications
 
+## 2026-12-20 (onglet Matchs : cotes qui débordent des cartes)
+
+Constat (captures 17:42) : dans Matchs, la rangée de cotes et la légende de la barre sortaient des cartes,
+la page défilait de côté, et « Plus probable selon la cote » affichait des probabilités anormalement basses (17–18 %).
+
+- **Cause racine : classement des marchés bet261.** Depuis que l'API est lue, le classement générique rangeait
+  dans « 1X2 » les marchés « Mi-tps 1X2 », « HT/FT » (1/1, 1/X…), « 1X2 & G/NG » et « FTTS » ; dans « CS » les
+  scores mi-temps et la « Minute du premier but » ; dans « BTTS »/« OU2.5 » les marchés par équipe, mi-temps et
+  « 1X2 & Total ». Résultat : jusqu'à 24 issues « 1X2 » (débordement), probabilités diluées, et les cotes 1/X/2
+  du match **écrasées** par celles de la mi-temps ou de FTTS. Le vrai plus/moins 2,5 (« +/- ») n'était pas reconnu.
+- `bet261Adapter.ts` : `bet261Market()` écarte tout marché de période, d'équipe ou combiné, lit « +/- » avec la
+  ligne de `betTypeContext`, et exige la forme exacte (1X2 = 1/X/2, DC, Oui/Non, scores) ; un seul exemplaire par marché.
+  Vérifié sur le match complet du relevé : 1X2 = 3,69 / 3,61 / 1,95, OU2.5 = 1,71 / 2,10.
+- `analysis.ts::marketsOf` : garde-fou `validSelection` — une issue étrangère au marché n'est jamais affichée ni comptée.
+- `store.ts::repairBet261Odds` (une seule fois, en arrière-plan au démarrage) : efface les cotes API bet261 déjà
+  stockées puis les relit depuis les captures brutes conservées avec l'adaptateur corrigé ; matchs et cotes écran (D) intacts.
+- Mise en page : cartes `min-w-0`/`overflow-hidden`, rangée de cotes non compressible, légende qui passe à la ligne,
+  ligne « Plus probable » tronquée, aucune page ne défile de côté. Vérifié à 320 px avec des noms longs.
+- Tests : 32 marchés réels d'un match (fixture `tests/unit/fixtures/bet261BetTypes.ts`), réparation des cotes
+  polluées, garde-fou `marketsOf`, e2e « aucun débordement » sur l'onglet Matchs.
+
 ## 2026-12-20 (journées figées : l'API bet261 n'était plus lue)
 
 Constat (captures 17:09/17:10) : Pronos restait sur une journée « 17:24 » que bet261 n'affichait pas.
