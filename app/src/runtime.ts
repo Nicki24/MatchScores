@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import { db, dbReady } from "./db";
 import type { CollectorMeta } from "./core/diagnostic";
 import { getSetting, ingestCapture, pruneStorage, type IngestResult } from "./core/store";
+import { buildPlayoutUrls } from "./core/replayPlan";
 import type { CaptureKind } from "./core/types";
 import { defaultConfig, VirtualLeague } from "./core/sim/engine";
 import { apiResults, apiRound, apiStandings } from "./core/sim/payloads";
@@ -206,11 +207,26 @@ async function minuteTick() {
 /* ---------- Méthode B : relecture des adresses JSON repérées ---------- */
 
 async function replayTick() {
-  if (!state.native || !(await getSetting(db, "replay", false))) return;
+  // Besoin d'une page bet261 chargée : __msReplay rejoue via le fetch de la page (cookies inclus).
+  if (!state.native || !state.collector.loadedOnce) return;
+  await dbReady;
   const since = new Date(Date.now() - 30 * 60_000).toISOString();
   const cycles = await db.cycles.where("started_at").above(since).toArray();
-  const urls = [...new Set(cycles.filter((c) => c.kind === "xhr" && c.matches > 0 && c.url).map((c) => c.url!))].slice(0, 5);
-  if (urls.length) sendNative({ t: "replay", urls });
+  const recentUrls = cycles.filter((c) => c.url).map((c) => c.url!);
+
+  const urls: string[] = [];
+  // 1) Capture active des RÉSULTATS (toujours) : playout des journées jouées non encore résolues.
+  //    Sans ça, une journée reste « scheduled » tant que l'utilisateur n'ouvre pas l'écran résultats.
+  const bet261Matches = await db.matches.where("source_id").equals(COLLECTOR_SOURCE).filter((m) => m.status === "scheduled" || m.status === "finished").toArray();
+  urls.push(...buildPlayoutUrls(bet261Matches, recentUrls, Date.now()));
+
+  // 2) Re-lecture générique des listes (cotes fraîches) seulement si la méthode B est activée.
+  if (await getSetting(db, "replay", false)) {
+    urls.push(...new Set(cycles.filter((c) => c.kind === "xhr" && c.matches > 0 && c.url).map((c) => c.url!)));
+  }
+
+  const unique = [...new Set(urls)].slice(0, 8);
+  if (unique.length) sendNative({ t: "replay", urls: unique });
 }
 
 /* ---------- Source « Démo » ---------- */

@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 2026-12-20 (fiabilisation de la capture des résultats / playouts)
+
+Cause de fond des pronos obsolètes : une journée ne bascule en « terminé » que via
+`/round/{N}/playout`, que la page bet261 ne demande que si l'utilisateur ouvre l'écran résultats.
+`replayTick` (méthode B) ne rejouait que les URLs de **liste**, et seulement si le réglage `replay`
+était activé — jamais les playouts. Les journées jouées restaient donc « scheduled » (pronos
+empilés, bilan figé, frontière des journées jouées jamais avancée).
+
+- **`app/src/core/replayPlan.ts`** (nouveau, pur et testé) : `bet261InstanceBase()` déduit
+  `…/api/instantleagues/{id}/` d'une URL capturée ; `unresolvedPlayoutRounds()` cible les journées
+  programmées, non terminées, déjà commencées ou dépassées par la journée ouverte (récentes d'abord,
+  bornées) ; `buildPlayoutUrls()` compose les URLs `…/round/{N}/playout`.
+- **`app/src/runtime.ts::replayTick`** : capture **active des résultats toujours activée** (dès qu'une
+  page bet261 est chargée) — rejoue le playout des journées non résolues via `__msReplay` (fetch de la
+  page, cookies inclus). La re-lecture générique des listes reste, elle, derrière le réglage `replay`.
+- Test : `tests/unit/replayPlan.test.ts` (8 cas) — base d'instance, ciblage des journées (journée
+  ouverte et suivantes exclues, journée commencée/dépassée incluse), bornage, composition des URLs.
+
 ## 2026-12-20 (pronos : une seule journée, comme bet261)
 
 Constat (captures utilisateur) : l'onglet Pronos empilait plusieurs journées à la fois — une même
