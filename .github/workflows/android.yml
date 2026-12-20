@@ -14,7 +14,10 @@ concurrency:
 
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    # Épinglé : « ubuntu-latest » pointe désormais vers une image (26.04) que
+    # Playwright 1.56.1 ne reconnaît pas (« does not support chromium on ubuntu26.04 »).
+    # 24.04 est l'OS supporté avec lequel la compilation + l'émulateur passaient.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -27,10 +30,7 @@ jobs:
       - name: Dépendances
         run: |
           npm ci --no-audit --no-fund
-          # --with-deps échoue sur les images de runner trop récentes (OS non cartographié
-          # par Playwright) : repli sur l'installation du seul navigateur, les libs système
-          # usuelles étant déjà présentes sur ubuntu-latest.
-          npx playwright install --with-deps chromium || npx playwright install chromium
+          npx playwright install --with-deps chromium
 
       - name: Tests unitaires (adaptateurs, base, grille de vérification, relevé)
         run: npm test
