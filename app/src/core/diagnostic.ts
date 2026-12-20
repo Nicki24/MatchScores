@@ -3,6 +3,7 @@
  * WebSockets, texte affiché, résultat de la lecture), à envoyer pour écrire
  * l'adaptateur dédié. Taille limitée, aucune donnée de compte (filtrée à la source).
  */
+import { PF_TOKENS, scanProvablyFair } from "./provablyFair";
 import type { CycleLog, RawCapture } from "./types";
 
 export interface CollectorMeta {
@@ -40,15 +41,39 @@ interface EndpointSummary {
  * Résumé des captures brutes, construit capture par capture : seuls les comptes et les
  * derniers échantillons (tronqués) sont gardés, pas les captures elles-mêmes.
  */
+interface PfField {
+  token: string;
+  path: string;
+  count: number;
+  example: string;
+  weak: boolean;
+  endpoints: Set<string>;
+}
+
 export class RawSummary {
   total = 0;
   readonly endpoints = new Map<string, EndpointSummary>();
   readonly sockets = new Map<string, { frames: number; samples: string[] }>();
   readonly pages = new Map<string, { at: string; text: string }>();
+  /** Champs provably-fair repérés dans les corps structurés (point A). */
+  readonly pf = new Map<string, PfField>();
 
   add(r: RawCapture) {
     this.total++;
     const url = stripQuery(r.url);
+    // Scan provably-fair : sur les corps structurés uniquement (pas le texte affiché « dom »).
+    if (r.kind !== "dom") {
+      const hits = scanProvablyFair(r.payload);
+      if (hits) {
+        for (const h of hits) {
+          const k = `${h.token} ${h.path}`;
+          const e = this.pf.get(k) ?? { token: h.token, path: h.path, count: 0, example: h.value, weak: h.weak, endpoints: new Set<string>() };
+          e.count++;
+          e.endpoints.add(url);
+          this.pf.set(k, e);
+        }
+      }
+    }
     if (r.kind === "ws") {
       const s = this.sockets.get(url) ?? { frames: 0, samples: [] };
       s.frames++;
@@ -111,17 +136,46 @@ export function buildDiagnostic(input: DiagnosticInput) {
   const metas = new Map<string, CollectorMeta>();
   for (const m of input.metas) metas.set(`${m.what} ${m.url}`, m);
 
+  const provablyFair = buildProvablyFair(summary);
+
   return {
     format: "matchscores-releve/1",
     generatedAt: input.generatedAt ?? new Date().toISOString(),
     app: { version: input.appVersion, userAgent: input.userAgent },
     collector: { url: input.collectorUrl, events: [...metas.values()].slice(-200) },
     totals: { ...input.counts, rawCaptures: summary.total, cycles: input.cycles.length, errors: input.cycles.filter((c) => c.error).length },
+    provablyFair,
     endpoints,
     websockets,
     pages,
     recentCycles: input.cycles.slice(-150),
     screenshot: input.screenshot,
+  };
+}
+
+export interface ProvablyFairReport {
+  /** Au moins un champ provably-fair repéré. */
+  present: boolean;
+  /** Au moins un champ FORT (serverSeed/clientSeed/seed/nonce/resultHash) : débloque la reconstruction. */
+  exploitable: boolean;
+  /** Jetons recherchés (pour que le lecteur du relevé sache ce qui a été cherché). */
+  tokens: readonly string[];
+  fields: { field: string; path: string; count: number; example: string; weak: boolean; endpoints: string[] }[];
+}
+
+/** Jetons « forts » : leur présence avant diffusion rend l'issue reconstructible (branche D). */
+const PF_STRONG = new Set(["serverseed", "clientseed", "seed", "nonce", "resulthash"]);
+
+function buildProvablyFair(summary: RawSummary): ProvablyFairReport {
+  const fields = [...summary.pf.values()]
+    .sort((a, b) => Number(b.weak === false) - Number(a.weak === false) || b.count - a.count)
+    .slice(0, 50)
+    .map((e) => ({ field: e.token, path: e.path, count: e.count, example: e.example, weak: e.weak, endpoints: [...e.endpoints].slice(0, 5) }));
+  return {
+    present: fields.length > 0,
+    exploitable: fields.some((f) => PF_STRONG.has(f.field)),
+    tokens: PF_TOKENS,
+    fields,
   };
 }
 

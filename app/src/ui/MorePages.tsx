@@ -2,7 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
 import { db } from "../db";
-import { buildDiagnostic, diagnosticFileName, RawSummary } from "../core/diagnostic";
+import { buildDiagnostic, diagnosticFileName, RawSummary, type ProvablyFairReport } from "../core/diagnostic";
 import { marketsOf } from "../core/analysis";
 import { METHOD_LABELS, retainedMethod, scoreMethods, type MethodScore } from "../core/quality";
 import { renormalize, setSetting } from "../core/store";
@@ -211,6 +211,7 @@ export function SettingsPage() {
   const [view, setView] = useViewSource();
   const [withShot, setWithShot] = useSetting("diagShot", true);
   const [progress, setProgress] = useState<string>();
+  const [pf, setPf] = useState<ProvablyFairReport>();
   const counts = useLiveQuery(async () => ({ raw: await db.raw_captures.count(), matches: await db.matches.count(), odds: await db.odds.count(), standings: await db.standings.count() }), []);
 
   const createDiagnostic = async () => {
@@ -239,6 +240,7 @@ export function SettingsPage() {
       counts: { matches: counts?.matches ?? 0, odds: counts?.odds ?? 0, standings: counts?.standings ?? 0 },
       screenshot,
     });
+    setPf(report.provablyFair);
     saveFile(diagnosticFileName(), "application/json", JSON.stringify(report, null, 1));
     setProgress(undefined);
     if (!rt.native) toast("Relevé téléchargé");
@@ -288,6 +290,31 @@ export function SettingsPage() {
           <Button className="mt-2 w-full" variant="primary" onClick={createDiagnostic} disabled={!!progress} testId="diagnostic">
             {progress ?? "Créer le relevé"}
           </Button>
+          {pf && (
+            <div className="mt-3 border-t border-slate-800 pt-3 text-sm" data-testid="provably-fair">
+              <div className={cx("font-medium", pf.exploitable ? "text-amber-400" : pf.present ? "text-slate-200" : "text-emerald-400")}>
+                {pf.exploitable
+                  ? "⚠ Champ de graine détecté (serverSeed / nonce / resultHash)"
+                  : pf.present
+                    ? "Identifiants de round détectés (roundId / gameId), mais aucune graine"
+                    : "Aucun champ provably-fair dans les réponses capturées"}
+              </div>
+              {pf.present && (
+                <ul className="mt-2 space-y-1 text-xs text-slate-400">
+                  {pf.fields.map((f) => (
+                    <li key={f.path} className="tabular">
+                      <span className="text-slate-200">{f.field}</span>
+                      {f.weak ? " (large)" : ""} · {f.count}× · <span className="break-all">{f.path}</span> = <span className="break-all">{f.example}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 text-xs text-slate-500">
+                Les champs détectés sont aussi dans le fichier du relevé (section <code>provablyFair</code>). Un roundId/gameId seul sert à aligner
+                les rounds ; seule une graine ou un hash publié avant le résultat rend l'issue reconstructible.
+              </p>
+            </div>
+          )}
         </Card>
       </Section>
 
