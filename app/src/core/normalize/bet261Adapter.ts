@@ -1,11 +1,15 @@
 /**
  * Adaptateur dédié bet261 / Sporty-tech (plateforme hg-event-api-prod.sporty-tech.net).
  *
- * Formes observées (relevé 20/12), toutes sous /api/instantleagues/ :
- *   a) /round/{N}  et  /{leagueInstanceId}/matches :
- *      { matches: [ { id, entryPointId, round:"32", name:"Leeds vs A. Villa",
- *                     homeTeam:{name,…}, awayTeam:{name,…}, expectedStart,
- *                     eventBetTypes:[ { name:"1X2", eventBetTypeItems:[{shortName:"1",odds:4.78},…] }, … ] } ] }
+ * Formes réelles (relevé 20/12, vérifiées sur les corps capturés), toutes sous /api/instantleagues/ :
+ *   a) liste de la journée ouverte — l'heure de coup d'envoi est portée par la JOURNÉE, pas par le match
+ *      (chaque match porte la sentinelle expectedStart = "0001-01-01T00:00:00Z") :
+ *      /{leagueInstanceId}/matches → { rounds: [ { expectedStart, roundNumber:34, matches:[…] } ] }
+ *      /round/{N}                  → { round:  { expectedStart, roundNumber:0,  matches:[…] } }
+ *      /round/{id} (info seule)    → { round:  { expectedStart, roundNumber, id, eventCategoryId } } (sans matchs)
+ *      match : { id, entryPointId, round:"34", name:"Everton vs Liverpool", homeTeam:{name,…}, awayTeam:{name,…},
+ *                eventBetTypes:[ { name:"1X2", eventBetTypeItems:[{shortName:"1",odds:3.69},…] }, … ] }
+ *      Forme plate { matches:[…] } toujours acceptée.
  *   b) /round/{N}/playout :
  *      { matches: [ { id, entryPointId, goals:[{minute,homeScore,awayScore}], expectedStart } ] }
  *      → score final = dernier point de la timeline (0-0 si aucun but).
@@ -80,8 +84,14 @@ function oddsOfMatch(externalId: string, eventBetTypes: unknown, odds: OddsInput
   }
 }
 
+/** Contexte hérité de la journée parente (forme a) : heure de coup d'envoi et numéro de journée. */
+interface RoundContext {
+  kickoff?: string;
+  round?: number;
+}
+
 /** Parse un match de liste (forme a). */
-function parseListMatch(m: Record<string, unknown>, batch: Bet261Batch): void {
+function parseListMatch(m: Record<string, unknown>, batch: Bet261Batch, ctx: RoundContext = {}): void {
   const id = toStr(pick(m, ["id", "eventId", "matchId"]));
   if (!id) return;
   const home = teamName(pick(m, ["homeTeam", "home", "homeTeamName"]));
@@ -90,12 +100,12 @@ function parseListMatch(m: Record<string, unknown>, batch: Bet261Batch): void {
   const vs = name?.split(/\s+(?:vs|v|-|–)\s+/i);
   const match: MatchInput = {
     external_id: id,
-    round: parseRound(pick(m, ["round", "roundNumber"])),
+    round: parseRound(pick(m, ["round", "roundNumber"])) ?? ctx.round,
     home_team: home ?? vs?.[0] ?? "",
     away_team: away ?? vs?.[1] ?? "",
-    // Heure de coup d'envoi : indispensable pour écarter des pronos les matchs déjà commencés
-    // quand le résultat (playout) n'a pas encore été capturé.
-    kickoff_at: parseTime(pick(m, ["expectedStart", "startTime", "startDate", "scheduledStart", "estimatedStartDate", "kickoff"])),
+    // Heure de coup d'envoi : celle du match si réelle (la sentinelle 0001 est rejetée par parseTime),
+    // sinon celle de la journée parente. Indispensable pour ne pronostiquer que la journée ouverte.
+    kickoff_at: parseTime(pick(m, ["expectedStart", "startTime", "startDate", "scheduledStart", "estimatedStartDate", "kickoff"])) ?? ctx.kickoff,
     status: "scheduled",
   };
   batch.matches.push(match);
@@ -171,6 +181,24 @@ export function normalizeBet261(rawCapture: { url: string; body: string; id?: nu
     if (!Array.isArray(teams)) throw new NormalizationError(rawCapture.url, "classement : tableau d'équipes absent");
     parseRanking(teams, batch);
     return batch;
+  }
+
+  // Forme réelle des listes : matchs imbriqués dans une ou plusieurs journées ({rounds:[…]} ou {round:{…}}).
+  if (isObj(root) && !isPlayout) {
+    const rounds = pick(root, ["rounds"]);
+    const one = pick(root, ["round"]);
+    const list = Array.isArray(rounds) ? rounds : isObj(one) ? [one] : undefined;
+    if (list) {
+      for (const r of list) {
+        if (!isObj(r)) continue;
+        const n = parseRound(pick(r, ["roundNumber", "number"]));
+        const ctx: RoundContext = { kickoff: parseTime(pick(r, ["expectedStart", "startTime", "startDate"])), round: n != null && n > 0 ? n : undefined };
+        const ms = pick(r, ["matches", "events"]);
+        // Une réponse « info de journée » sans matchs est légitime : batch vide, pas d'erreur.
+        if (Array.isArray(ms)) for (const m of ms) if (isObj(m)) parseListMatch(m, batch, ctx);
+      }
+      return batch;
+    }
   }
 
   const matches = isObj(root) ? pick(root, ["matches", "events", "items"]) : Array.isArray(root) ? root : undefined;

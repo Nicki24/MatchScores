@@ -70,4 +70,20 @@ describe("nextRoundUpcoming — n'afficher que la prochaine journée (comme bet2
     const rows: MatchRow[] = [match({ key: "old", round: 30, home_team: "A", away_team: "B", kickoff_at: "2026-12-20T15:40:00.000Z" })];
     expect(nextRoundUpcoming(rows, T0)).toEqual([]);
   });
+
+  it("l'API prime : une journée fantôme déduite du texte affiché (heure fausse) n'est pas montrée", () => {
+    const rows: MatchRow[] = [
+      // lue dans le texte affiché avec une heure fausse mais plus proche
+      match({ key: "dom", home_team: "Liverpool", away_team: "Leeds", kickoff_at: "2026-12-20T16:01:00.000Z", methods: ["D"] }),
+      // journée réellement ouverte, fournie par l'API
+      match({ key: "api1", round: 34, home_team: "Liverpool", away_team: "Spurs", kickoff_at: "2026-12-20T16:02:00.000Z", methods: ["C"] }),
+      match({ key: "api2", round: 34, home_team: "Manchester Blue", away_team: "Brighton", kickoff_at: "2026-12-20T16:02:00.000Z", methods: ["C"] }),
+    ];
+    expect(nextRoundUpcoming(rows, T0).map((m) => m.key).sort()).toEqual(["api1", "api2"]);
+  });
+
+  it("sans donnée API, le texte affiché reste utilisé (repli)", () => {
+    const rows: MatchRow[] = [match({ key: "dom", round: 7, home_team: "A", away_team: "B", kickoff_at: "2026-12-20T16:05:00.000Z", methods: ["D"] })];
+    expect(nextRoundUpcoming(rows, T0).map((m) => m.key)).toEqual(["dom"]);
+  });
 });

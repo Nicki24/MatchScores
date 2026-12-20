@@ -1,5 +1,29 @@
 # Journal des modifications
 
+## 2026-12-20 (journées figées : l'API bet261 n'était plus lue)
+
+Constat (captures 17:09/17:10) : Pronos restait sur une journée « 17:24 » que bet261 n'affichait pas.
+Analyse sur les corps réels du relevé :
+
+- **`bet261Adapter.ts` ne lisait pas les vraies réponses de liste.** Elles imbriquent les matchs dans
+  la journée — `/{id}/matches` → `{rounds:[{expectedStart, roundNumber, matches}]}`, `/round/{N}` →
+  `{round:{expectedStart, matches}}` — alors que l'adaptateur cherchait `matches` à la racine et levait
+  « liste de matchs absente ». Depuis l'adaptateur dédié, **aucune journée ni cote n'arrivait par l'API** :
+  les pronos ne venaient que du texte affiché (méthode D), à l'heure peu fiable (journée fantôme 17:24).
+  Corrigé : parcours de `rounds`/`round`, heure de coup d'envoi **héritée de la journée** (le match porte
+  la sentinelle `0001`), numéro de journée lu sur le match (`roundNumber` vaut 0 sur `/round/{N}`).
+  Une réponse « info de journée » sans matchs n'est plus une erreur.
+- **URL de rejeu des résultats fausse** : le chemin réel est `…/instantleagues/round/{N}/playout`, sans
+  identifiant d'instance. Et comme les numéros de journée reviennent à chaque saison (~76 min), on ne
+  rejoue que les journées commencées depuis moins de 30 min, triées par heure.
+- **Store** : un résultat de match jamais listé créait une ligne anonyme (`pair = "|"`), toutes fusionnées
+  entre elles ; un résultat appliqué écrasait le couple avec des noms vides. Corrigé, et l'heure API
+  (B/C) corrige désormais une heure déduite du texte. `pruneStorage` retire les lignes anonymes héritées.
+- **Pronos** : quand l'API fournit la journée ouverte, les journées déduites du seul texte sont ignorées.
+- Tests : `tests/unit/bet261Flow.test.ts` (7 cas, flux réel de bout en bout sur base IndexedDB simulée),
+  formes imbriquées dans `bet261Adapter.test.ts`, `replayPlan.test.ts` réécrit, préférence API dans
+  `upcoming.test.ts`. 91 tests verts, build + e2e OK.
+
 ## 2026-12-20 (fiabilisation de la capture des résultats / playouts)
 
 Cause de fond des pronos obsolètes : une journée ne bascule en « terminé » que via

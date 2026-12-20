@@ -75,6 +75,38 @@ describe("normalizeBet261 — liste (a) + cotes (c)", () => {
   });
 });
 
+describe("normalizeBet261 — formes réelles imbriquées (journée porteuse de l'heure)", () => {
+  const m = (id: number, round: string, home: string, away: string) => ({
+    id,
+    entryPointId: 8035,
+    round,
+    name: `${home} vs ${away}`,
+    homeTeam: { name: home },
+    awayTeam: { name: away },
+    expectedStart: "0001-01-01T00:00:00Z",
+    eventBetTypes: [{ name: "1X2", eventBetTypeItems: [{ shortName: "1", odds: 2 }, { shortName: "X", odds: 3.4 }, { shortName: "2", odds: 3.6 }] }],
+  });
+  it("/{id}/matches → {rounds:[…]} : heure de la journée sur chaque match", () => {
+    const b = normalizeBet261({
+      url: `${EP}/8035/matches`,
+      body: JSON.stringify({ rounds: [{ expectedStart: "2026-12-20T07:57:29Z", expectedEnd: "0001-01-01T00:00:00Z", roundNumber: 34, matches: [m(1, "34", "Everton", "Liverpool"), m(2, "34", "Leeds", "Spurs")] }] }),
+    });
+    expect(b.matches.map((x) => [x.external_id, x.round, x.kickoff_at])).toEqual([
+      ["1", 34, "2026-12-20T07:57:29.000Z"],
+      ["2", 34, "2026-12-20T07:57:29.000Z"],
+    ]);
+    expect(b.odds).toHaveLength(6);
+  });
+  it("/round/{N} → {round:{…}} avec roundNumber 0 : journée lue sur le match", () => {
+    const b = normalizeBet261({ url: `${EP}/round/32`, body: JSON.stringify({ round: { expectedStart: "2026-12-20T05:15:29Z", roundNumber: 0, matches: [m(9, "32", "Leeds", "A. Villa")] } }) });
+    expect(b.matches[0]).toMatchObject({ round: 32, kickoff_at: "2026-12-20T05:15:29.000Z", home_team: "Leeds" });
+  });
+  it("/round/{id} info seule (sans matchs) : batch vide, pas d'exception", () => {
+    const b = normalizeBet261({ url: `${EP}/round/2`, body: JSON.stringify({ round: { expectedStart: "2026-12-20T05:15:29Z", roundNumber: 33, id: 2, eventCategoryId: 8035 } }) });
+    expect(b.matches).toHaveLength(0);
+  });
+});
+
 describe("normalizeBet261 — playout (b)", () => {
   const b = normalizeBet261({ url: `${EP}/round/33/playout`, body: PLAYOUT });
   it("déduit le score final du dernier point et marque terminé", () => {

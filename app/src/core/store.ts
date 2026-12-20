@@ -215,6 +215,9 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
   await db.transaction("rw", [db.matches, db.aliases, db.odds, db.standings], async () => {
     const keys = new Map<string, string>();
     for (const m of batch.matches) {
+      // Résultat (playout) d'un match jamais lu dans une liste : pas de nom d'équipe, rien à quoi le
+      // rattacher. Le créer produirait des lignes anonymes (« – ») qui fusionnent entre elles.
+      if (!m.home_team && !m.away_team && !(await db.aliases.get(`${sourceId}|${m.external_id}`))) continue;
       const key = await resolveKey(db, sourceId, m, capturedAt);
       keys.set(m.external_id, key);
       const prev = await db.matches.get(key);
@@ -228,10 +231,13 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
         league: prev?.league ?? m.league,
         season: prev?.season ?? m.season,
         round: prev?.round ?? m.round,
-        home_team: prev?.home_team ?? m.home_team,
-        away_team: prev?.away_team ?? m.away_team,
-        pair: `${teamKey(m.home_team)}|${teamKey(m.away_team)}`,
-        kickoff_at: prev?.kickoff_at ?? m.kickoff_at,
+        home_team: prev?.home_team || m.home_team,
+        away_team: prev?.away_team || m.away_team,
+        // Couple calculé sur les noms retenus (un playout arrive sans noms : ne pas écraser le couple).
+        pair: `${teamKey(prev?.home_team || m.home_team)}|${teamKey(prev?.away_team || m.away_team)}`,
+        // Heure fournie par l'API (méthodes B/C) prioritaire : elle fait foi et peut corriger une heure
+        // déduite du texte affiché (méthode D) lors d'une première lecture.
+        kickoff_at: (method !== "D" ? m.kickoff_at : undefined) ?? prev?.kickoff_at ?? m.kickoff_at,
         status,
         home_score: hasScore && (prev?.home_score == null || incomingStatus === "finished") ? m.home_score : prev?.home_score,
         away_score: hasScore && (prev?.away_score == null || incomingStatus === "finished") ? m.away_score : prev?.away_score,
@@ -341,6 +347,14 @@ export async function pruneStorage(db: MatchScoresDB, { rawDays = 3, maxRaw = 30
   const excess = (await db.raw_captures.count()) - maxRaw;
   if (excess > 0) await db.raw_captures.bulkDelete(await db.raw_captures.orderBy("id").limit(excess).primaryKeys());
   await db.cycles.where("started_at").below(before(cycleDays)).delete();
+  // Lignes anonymes héritées (résultats arrivés sans liste lisible, avant correctif) : sans équipes,
+  // elles faussaient résultats et classement. Leurs alias pointent vers elles : on les retire aussi.
+  const anonymous = await db.matches.filter((m) => !m.home_team && !m.away_team).primaryKeys();
+  if (anonymous.length) {
+    const keys = new Set(anonymous);
+    await db.matches.bulkDelete(anonymous);
+    await db.aliases.bulkDelete(await db.aliases.filter((a) => keys.has(a.key)).primaryKeys());
+  }
 }
 
 export async function getSetting<T>(db: MatchScoresDB, key: string, fallback: T): Promise<T> {

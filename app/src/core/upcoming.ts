@@ -10,6 +10,7 @@
  * Règle, pour coller à ce que montre bet261 :
  *  - on ne considère que les matchs programmés dont le coup d'envoi (`kickoff_at`, issu d'`expectedStart`)
  *    est réellement à venir ;
+ *  - si l'API en fournit, on ignore ceux déduits du seul texte affiché (heure peu fiable) ;
  *  - parmi eux, on ne garde que la journée AU COUP D'ENVOI LE PLUS PROCHE (la prochaine journée ouverte).
  *  - repli pour les sources sans horodatage (texte/DOM flou) : matchs récents sans journée connue.
  */
@@ -21,7 +22,11 @@ export function nextRoundUpcoming(matches: MatchRow[], now: number = Date.now())
   const scheduled = matches.filter((m) => m.status === "scheduled");
   // Coup d'envoi réellement à venir : écarte les journées déjà commencées même si le playout n'a pas
   // encore basculé le statut en « finished ».
-  const future = scheduled.filter((m) => m.kickoff_at != null && Date.parse(m.kickoff_at) > now);
+  const allFuture = scheduled.filter((m) => m.kickoff_at != null && Date.parse(m.kickoff_at) > now);
+  // L'API (méthodes B/C) fait foi : son heure vient du expectedStart de la journée. Une heure déduite du
+  // texte affiché (méthode D) peut être fausse et figer une journée fantôme — on ne s'en sert qu'à défaut.
+  const fromApi = allFuture.filter((m) => m.methods.some((x) => x === "B" || x === "C"));
+  const future = fromApi.length ? fromApi : allFuture;
 
   let picked: MatchRow[];
   if (future.length) {

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { bet261InstanceBase, buildPlayoutUrls, playoutUrl, unresolvedPlayoutRounds } from "../../app/src/core/replayPlan";
+import { bet261ApiBase, buildPlayoutUrls, playoutUrl, unresolvedPlayoutRounds } from "../../app/src/core/replayPlan";
 import type { MatchRow } from "../../app/src/core/types";
 
-const HOST = "https://hg-event-api-prod.sporty-tech.net/api/instantleagues";
+const API = "https://hg-event-api-prod.sporty-tech.net/api/instantleagues/";
 const T0 = Date.parse("2026-12-20T16:00:00.000Z");
+const min = (n: number) => new Date(T0 + n * 60_000).toISOString();
 
 function match(p: Partial<MatchRow> & { key: string; round: number; status: MatchRow["status"] }): MatchRow {
   return {
@@ -12,75 +13,69 @@ function match(p: Partial<MatchRow> & { key: string; round: number; status: Matc
     home_team: "A",
     away_team: "B",
     pair: "a|b",
-    first_seen_at: "2026-12-20T15:00:00.000Z",
-    updated_at: "2026-12-20T15:59:00.000Z",
+    first_seen_at: min(-60),
+    updated_at: min(-1),
     methods: ["C"],
     ...p,
   };
 }
 
-describe("bet261InstanceBase", () => {
-  it("déduit la base d'instance depuis une URL de liste ou de round", () => {
-    expect(bet261InstanceBase([`${HOST}/8035/matches`])).toBe(`${HOST}/8035/`);
-    expect(bet261InstanceBase([`${HOST}/8035/round/32`])).toBe(`${HOST}/8035/`);
-    expect(bet261InstanceBase([`${HOST}/8035/round/32/playout?x=1`])).toBe(`${HOST}/8035/`);
+describe("bet261ApiBase", () => {
+  it("déduit la base de l'API depuis n'importe quelle URL instantleagues", () => {
+    expect(bet261ApiBase([`${API}8035/matches`])).toBe(API);
+    expect(bet261ApiBase([`${API}round/32`])).toBe(API);
+    expect(bet261ApiBase([`${API}8035/ranking`])).toBe(API);
   });
-  it("ignore les URLs hors bet261", () => {
-    expect(bet261InstanceBase(["https://bet261.mg/config.json", "https://x.y/api/other/8035/matches"])).toBeNull();
-    expect(bet261InstanceBase([])).toBeNull();
+  it("ignore les URLs hors API bet261", () => {
+    expect(bet261ApiBase(["https://bet261.mg/virtual/category/instant-league/8035/matches", "https://storage-prod.sporty-tech.net/x.json"])).toBeNull();
+    expect(bet261ApiBase([])).toBeNull();
   });
 });
 
 describe("playoutUrl", () => {
-  it("construit l'URL de playout", () => {
-    expect(playoutUrl(`${HOST}/8035/`, 31)).toBe(`${HOST}/8035/round/31/playout`);
+  it("suit le chemin réel du relevé : …/instantleagues/round/{N}/playout (sans identifiant d'instance)", () => {
+    expect(playoutUrl(API, 33)).toBe("https://hg-event-api-prod.sporty-tech.net/api/instantleagues/round/33/playout");
   });
 });
 
 describe("unresolvedPlayoutRounds", () => {
-  it("cible les journées jouées (dépassées par la journée ouverte) non terminées, récentes d'abord", () => {
+  it("cible les journées commencées récemment et encore « scheduled », les plus récentes d'abord", () => {
     const rows: MatchRow[] = [
-      // Journée ouverte 32 : coup d'envoi futur ⇒ PAS de playout
-      match({ key: "o1", round: 32, status: "scheduled", kickoff_at: "2026-12-20T16:19:00.000Z" }),
-      // Journées 31, 30 : programmées, non terminées, dépassées par 32 ⇒ à résoudre
-      match({ key: "a31", round: 31, status: "scheduled" }),
-      match({ key: "a30", round: 30, status: "scheduled" }),
-      // Journée 29 : déjà terminée ⇒ exclue
-      match({ key: "f29", round: 29, status: "finished", home_score: 1, away_score: 0 }),
+      match({ key: "a", round: 33, status: "scheduled", kickoff_at: min(-1) }), // vient de commencer
+      match({ key: "b", round: 32, status: "scheduled", kickoff_at: min(-3) }), // commencée il y a 3 min
+      match({ key: "c", round: 34, status: "scheduled", kickoff_at: min(+1) }), // pas commencée : jamais
+      match({ key: "d", round: 31, status: "finished", kickoff_at: min(-5), home_score: 1, away_score: 0 }), // résolue
     ];
-    expect(unresolvedPlayoutRounds(rows, T0)).toEqual([31, 30]);
+    expect(unresolvedPlayoutRounds(rows, T0)).toEqual([33, 32]);
   });
 
-  it("cible une journée au coup d'envoi déjà passé même sans journée ouverte plus récente", () => {
-    const rows: MatchRow[] = [match({ key: "s", round: 40, status: "scheduled", kickoff_at: "2026-12-20T15:58:00.000Z" })];
-    expect(unresolvedPlayoutRounds(rows, T0)).toEqual([40]);
-  });
-
-  it("n'inclut pas la journée ouverte ni une journée future non commencée", () => {
-    const rows: MatchRow[] = [
-      match({ key: "open", round: 32, status: "scheduled", kickoff_at: "2026-12-20T16:19:00.000Z" }),
-      match({ key: "later", round: 33, status: "scheduled", kickoff_at: "2026-12-20T16:21:00.000Z" }),
-    ];
+  it("ignore les journées trop anciennes (un même numéro revient à la saison suivante)", () => {
+    const rows: MatchRow[] = [match({ key: "old", round: 10, status: "scheduled", kickoff_at: min(-90) })];
     expect(unresolvedPlayoutRounds(rows, T0)).toEqual([]);
   });
 
+  it("ignore les matchs sans heure de coup d'envoi (impossible de dater la journée)", () => {
+    expect(unresolvedPlayoutRounds([match({ key: "x", round: 5, status: "scheduled" })], T0)).toEqual([]);
+  });
+
+  it("au passage de saison (38 → 1), la plus récente passe d'abord", () => {
+    const rows: MatchRow[] = [
+      match({ key: "s38", round: 38, status: "scheduled", kickoff_at: min(-4) }),
+      match({ key: "s1", round: 1, status: "scheduled", kickoff_at: min(-2) }),
+    ];
+    expect(unresolvedPlayoutRounds(rows, T0)).toEqual([1, 38]);
+  });
+
   it("borne le nombre de journées", () => {
-    const rows: MatchRow[] = [];
-    for (let r = 1; r <= 20; r++) rows.push(match({ key: `r${r}`, round: r, status: "scheduled" }));
-    rows.push(match({ key: "open", round: 21, status: "scheduled", kickoff_at: "2026-12-20T16:19:00.000Z" }));
-    const res = unresolvedPlayoutRounds(rows, T0, 6);
-    expect(res).toHaveLength(6);
-    expect(res).toEqual([20, 19, 18, 17, 16, 15]); // les plus récentes d'abord
+    const rows = Array.from({ length: 12 }, (_, i) => match({ key: `r${i}`, round: i + 1, status: "scheduled", kickoff_at: min(-(12 - i) * 2) }));
+    expect(unresolvedPlayoutRounds(rows, T0, { max: 3 })).toEqual([12, 11, 10]);
   });
 });
 
 describe("buildPlayoutUrls", () => {
-  it("compose base + journées non résolues, vide si pas de base bet261", () => {
-    const rows: MatchRow[] = [
-      match({ key: "open", round: 32, status: "scheduled", kickoff_at: "2026-12-20T16:19:00.000Z" }),
-      match({ key: "a31", round: 31, status: "scheduled" }),
-    ];
-    expect(buildPlayoutUrls(rows, [`${HOST}/8035/matches`], T0)).toEqual([`${HOST}/8035/round/31/playout`]);
+  it("compose base + journées non résolues ; vide si l'API n'a pas été vue", () => {
+    const rows = [match({ key: "a", round: 33, status: "scheduled", kickoff_at: min(-1) })];
+    expect(buildPlayoutUrls(rows, [`${API}8035/matches`], T0)).toEqual([`${API}round/33/playout`]);
     expect(buildPlayoutUrls(rows, ["https://autre.site/x"], T0)).toEqual([]);
   });
 });

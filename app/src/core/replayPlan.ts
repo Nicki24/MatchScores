@@ -1,60 +1,56 @@
 /**
  * Planification de la capture active des résultats (méthode B) pour bet261.
  *
- * Le résultat d'une journée n'arrive QUE via `/api/instantleagues/{id}/round/{N}/playout`. La page
- * bet261 ne demande cet endpoint que si l'utilisateur ouvre l'écran des résultats ; sinon la journée
- * reste « scheduled » indéfiniment (pronos obsolètes, bilan figé). Pour fiabiliser, on rejoue
- * nous-mêmes le playout des journées déjà jouées mais non encore résolues.
+ * Le résultat d'une journée arrive via `…/api/instantleagues/round/{N}/playout` (relevé 20/12 : SANS
+ * identifiant d'instance dans le chemin, contrairement à `/{id}/matches` et `/{id}/ranking`). La page
+ * le demande au coup d'envoi pour animer le match ; si elle n'est pas sur cet écran, la journée peut
+ * rester « scheduled ». On rejoue donc nous-mêmes le playout des journées commencées non résolues.
+ *
+ * Les numéros de journée reviennent à chaque saison virtuelle (1 à 38, une journée toutes les ~2 min,
+ * soit ~76 min par saison) : `/round/{N}/playout` désigne la journée N de la saison EN COURS. On ne cible
+ * donc que les journées commencées dans une fenêtre récente (30 min par défaut), où un numéro est unique.
+ * Jamais avant le coup d'envoi : les paris sont alors clos.
  *
  * Tout est pur et testable : `replayTick` (runtime) compose ces fonctions puis demande au collecteur
  * de rejouer les URLs via `__msReplay` (fetch de la page, cookies inclus).
  */
 import type { MatchRow } from "./types";
 
-/** Base d'instance bet261 (`…/api/instantleagues/{id}/`) déduite d'une URL capturée, sinon null. */
-export function bet261InstanceBase(urls: string[]): string | null {
+const API = /^(https?:\/\/hg-event-api-[^/]+\/api\/instantleagues\/)/i;
+
+/** Base de l'API bet261 (`https://hg-event-api-…/api/instantleagues/`) déduite d'une URL capturée, sinon null. */
+export function bet261ApiBase(urls: string[]): string | null {
   for (const u of urls) {
-    const m = u.match(/^(https?:\/\/[^/]+\/api\/instantleagues\/[^/?#]+)(?:[/?#]|$)/i);
-    if (m) return m[1] + "/";
+    const m = u.match(API);
+    if (m) return m[1];
   }
   return null;
 }
 
-/** URL de playout d'une journée pour une base d'instance donnée. */
+/** URL de playout d'une journée (chemin sans identifiant d'instance). */
 export const playoutUrl = (base: string, round: number): string => `${base}round/${round}/playout`;
 
 /**
- * Journées à résoudre : programmées, sans aucun match terminé, et soit déjà commencées (coup d'envoi
- * passé), soit dépassées par une journée ouverte plus récente. Les plus récentes d'abord (bornées).
- * La journée actuellement ouverte (coup d'envoi encore à venir) est exclue : elle n'est pas jouée.
+ * Journées à résoudre : matchs encore « scheduled » dont le coup d'envoi est passé, mais récent
+ * (fenêtre `windowMs`), regroupés par numéro de journée — les plus récentes d'abord, bornées à `max`.
+ * Une journée résolue n'apparaît plus : ses matchs sont passés en « finished » à l'ingestion du playout.
  */
-export function unresolvedPlayoutRounds(matches: MatchRow[], now: number, max = 6): number[] {
-  const scheduledByRound = new Map<number, MatchRow[]>();
-  const finishedRounds = new Set<number>();
+export function unresolvedPlayoutRounds(matches: MatchRow[], now: number, opts: { windowMs?: number; max?: number } = {}): number[] {
+  const windowMs = opts.windowMs ?? 30 * 60_000;
+  const max = opts.max ?? 6;
+  // Numéro de journée → coup d'envoi le plus récent (tri par heure : robuste au passage 38 → 1 de saison).
+  const latest = new Map<number, number>();
   for (const m of matches) {
-    if (m.round == null) continue;
-    if (m.status === "finished") finishedRounds.add(m.round);
-    else if (m.status === "scheduled") scheduledByRound.set(m.round, [...(scheduledByRound.get(m.round) ?? []), m]);
+    if (m.status !== "scheduled" || m.round == null || m.kickoff_at == null) continue;
+    const ko = Date.parse(m.kickoff_at);
+    if (ko < now && ko > now - windowMs) latest.set(m.round, Math.max(latest.get(m.round) ?? 0, ko));
   }
-  // Journées « à venir » = celles dont au moins un match a un coup d'envoi encore futur : jamais jouées,
-  // quel que soit leur numéro (la journée ouverte et les suivantes déjà listées).
-  const upcomingRounds = new Set<number>();
-  for (const [r, ms] of scheduledByRound) if (ms.some((m) => m.kickoff_at != null && Date.parse(m.kickoff_at) > now)) upcomingRounds.add(r);
-  const maxUpcoming = upcomingRounds.size ? Math.max(...upcomingRounds) : -Infinity;
-
-  const rounds: number[] = [];
-  for (const [r, ms] of scheduledByRound) {
-    if (finishedRounds.has(r) || upcomingRounds.has(r)) continue;
-    const started = ms.some((m) => m.kickoff_at != null && Date.parse(m.kickoff_at) < now);
-    const superseded = maxUpcoming !== -Infinity && r < maxUpcoming;
-    if (started || superseded) rounds.push(r);
-  }
-  return rounds.sort((a, b) => b - a).slice(0, max);
+  return [...latest.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([r]) => r);
 }
 
-/** URLs de playout à rejouer pour les journées non résolues (vide si pas de base bet261 détectée). */
-export function buildPlayoutUrls(matches: MatchRow[], recentUrls: string[], now: number, max = 6): string[] {
-  const base = bet261InstanceBase(recentUrls);
+/** URLs de playout à rejouer pour les journées non résolues (vide si l'API bet261 n'a pas été vue). */
+export function buildPlayoutUrls(matches: MatchRow[], recentUrls: string[], now: number, opts: { windowMs?: number; max?: number } = {}): string[] {
+  const base = bet261ApiBase(recentUrls);
   if (!base) return [];
-  return unresolvedPlayoutRounds(matches, now, max).map((r) => playoutUrl(base, r));
+  return unresolvedPlayoutRounds(matches, now, opts).map((r) => playoutUrl(base, r));
 }
