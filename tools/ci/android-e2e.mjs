@@ -21,7 +21,9 @@ const step = (name, data = {}) => {
 const screencap = async (name) => {
   // Laisse la WebView finir son rendu avant la capture
   await sleep(2500);
-  writeFileSync(`${OUT}/${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"]));
+  // Sortie binaire (PNG) : pas d'encoding, et même grand tampon que le helper adb() — un plein écran
+  // dépasse le défaut d'1 Mio (ENOBUFS/dépassement de tampon sous charge).
+  writeFileSync(`${OUT}/${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 64 * 1024 * 1024 }));
   step(`capture ${name}`);
 };
 const truth = async () => (await fetch("http://localhost:4173/truth.json")).json();
