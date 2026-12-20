@@ -27,7 +27,10 @@ jobs:
       - name: Dépendances
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          # --with-deps échoue sur les images de runner trop récentes (OS non cartographié
+          # par Playwright) : repli sur l'installation du seul navigateur, les libs système
+          # usuelles étant déjà présentes sur ubuntu-latest.
+          npx playwright install --with-deps chromium || npx playwright install chromium
 
       - name: Tests unitaires (adaptateurs, base, grille de vérification, relevé)
         run: npm test
