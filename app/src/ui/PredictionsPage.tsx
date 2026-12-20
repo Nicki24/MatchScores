@@ -8,6 +8,7 @@ import { Target } from "lucide-react";
 import { db } from "../db";
 import { marketsOf, pct } from "../core/analysis";
 import { backtest, combined, expectedReturn, predict, type Backtest } from "../core/predict";
+import { nextRoundUpcoming } from "../core/upcoming";
 import type { OddsRow } from "../core/types";
 import { useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
 import { Card, choiceLabel, ConfidencePill, cx, Empty, fmtTime, scoreLabel, Section } from "./kit";
@@ -53,23 +54,9 @@ export function PredictionsPage({ onOpen }: { onOpen: (key: string) => void }) {
   const [source] = useViewSource();
   const matches = useMatches(source);
   useTick(15_000);
-  const now = Date.now();
-  // Frontière des journées déjà jouées ou en cours : une journée programmée au-delà est « à venir ».
-  // (Le résultat d'une journée n'arrive que via le playout ; tant qu'il n'est pas capturé, la journée
-  // reste « scheduled » — on ne doit pas pour autant la laisser dans les pronos.)
-  const playedFrontier = (matches ?? []).reduce(
-    (mx, m) => ((m.status === "finished" || m.status === "live") && m.round != null ? Math.max(mx, m.round) : mx),
-    -Infinity,
-  );
-  const recent = (m: { updated_at: string }) => Date.parse(m.updated_at) > now - 20 * 60_000;
-  const upcoming = (matches ?? [])
-    .filter((m) => {
-      if (m.status !== "scheduled") return false;
-      if (m.kickoff_at != null) return Date.parse(m.kickoff_at) > now; // coup d'envoi connu ⇒ doit être à venir (vrai pour la journée imminente)
-      if (m.round != null) return m.round > playedFrontier && recent(m); // sinon : journée au-delà de la frontière jouée, et pas une vieille ligne restée scheduled
-      return recent(m); // ni heure ni journée connues (texte/DOM flou) ⇒ repli sur la fraîcheur
-    })
-    .sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || (a.kickoff_at ?? "").localeCompare(b.kickoff_at ?? ""));
+  // Comme bet261, on ne pronostique QUE la prochaine journée ouverte (voir core/upcoming.ts) :
+  // empiler plusieurs journées faisait réapparaître d'anciens matchs et des équipes en double.
+  const upcoming = nextRoundUpcoming(matches ?? []);
   const odds = useOddsFor(upcoming.map((m) => m.key));
   const preds = upcoming.flatMap((m) => {
     const p = predict(marketsOf(odds?.get(m.key) ?? []));

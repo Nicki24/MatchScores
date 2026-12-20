@@ -1,5 +1,21 @@
 # Journal des modifications
 
+## 2026-12-20 (pronos : une seule journée, comme bet261)
+
+Constat (captures utilisateur) : l'onglet Pronos empilait plusieurs journées à la fois — une même
+équipe apparaissait 2× (London Reds, Manchester Blue) — alors que bet261 n'ouvre qu'UNE journée.
+Le collecteur accumule des journées « scheduled » (journées suivantes déjà listées par l'API, ou
+anciennes non résolues faute de playout) ; le filtre précédent les laissait toutes passer.
+
+- **`app/src/core/upcoming.ts`** (nouveau, pur et testé) : `nextRoundUpcoming()` ne garde que la
+  **prochaine journée ouverte** = les matchs programmés au coup d'envoi réellement à venir, puis
+  uniquement ceux de la journée au **coup d'envoi le plus proche** (même round). Repli fraîcheur pour
+  les sources sans heure (texte/DOM). Écarte de fait les journées déjà commencées et les doublons d'équipe.
+- **`app/src/ui/PredictionsPage.tsx`** : le filtre inline (non testé, d'où la régression) est remplacé
+  par cet appel unique.
+- Test : `tests/unit/upcoming.test.ts` (5 cas) reproduit la capture — 2 journées à venir ⇒ seule la
+  plus proche, aucune équipe en double ; journée commencée écartée ; terminés/live ignorés ; repli.
+
 ## 2026-12-20 (correctif pronos obsolètes)
 
 Les matchs déjà joués pouvaient rester dans l'onglet Pronos à la 2ᵉ analyse, et la liste ne se
