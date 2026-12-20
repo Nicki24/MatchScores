@@ -1,5 +1,34 @@
 # Journal des modifications
 
+## 2026-12-20 (lot U)
+
+Estimateur d'issue multi-signaux calibré (cotes + Poisson + Elo + Markov), en un lot.
+Aucune structure du tirage n'est supposée : on modélise la loi de buts et la force des
+équipes, pas le générateur. La vérité de fond reste `E[gain] = −marge bookmaker` pour toute mise.
+
+### U1 — `app/src/core/predictMultiMarket.ts`
+- `fitPoissonFromScoreExact()` : ajuste (λH, λA) de deux Poisson indépendantes sur les cotes
+  « score exact » dé-marginalisées (grille + affinage, MSE sur les cases réellement cotées).
+- `projectPoissonToMarkets()` : matrice de scores + dérivés (1X2, Over 2.5, BTTS).
+- `reconcileWithMarkets()` : log-pool Poisson × cotes 1X2 ; source `poisson_fit_from_cs` /
+  `odds_only` / `hybrid` selon les signaux présents. `oddsToImpliedNormalized()` réutilise `impliedProbabilities`.
+
+### U2 — `app/src/core/predictTeamStrength.ts`
+- Glicko-lite : rating init 1500, RD 350→plancher 60 (décroissance 0,94), pas K ∝ incertitude.
+- `updateStrength()` (une passe, réutilisée en backtest walk-forward), `computeStrengths()`,
+  `eloMatchProb()` (logit ordonné double seuil ±δ → triple H/D/A normalisé), `strengthOf()`.
+
+### U3 — `app/src/core/predictEnsemble.ts`
+- `fitBlendWeights()` : poids du simplexe (w≥0, Σ=1) minimisant la **log-loss walk-forward**
+  (passe avant O(n), information strictement antérieure) + régularisation L2 vers l'uniforme.
+- `applyEnsemble()` : fusion linéaire renormalisée sur les seuls signaux présents (null-safe).
+- `predictNextMatch()` : estimateur final ; override par le Test B **uniquement si confirmé
+  hors échantillon** (sinon fusion d'ensemble ; cotes seules tant que l'historique < 20 matchs).
+- Ré-exporté depuis `predict.ts`.
+- `tests/unit/predict{MultiMarket,TeamStrength,Ensemble}.test.ts` : 17 cas (récupération de λ sur
+  cotes synthétiques, normalisation/monotonie Elo, ordre des ratings, poids simplexe & dominance
+  des cotes sur données calibrées, triples normalisés). Suite complète : 64 tests verts, build + e2e OK.
+
 ## 2026-12-20
 
 Recherche de prédiction (point A→B) et lecture dédiée bet261, en un lot.

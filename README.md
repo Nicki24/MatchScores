@@ -42,8 +42,17 @@ du site, une fois la marge du bookmaker retirée (`app/src/core/predict.ts`) :
 - **bilan sur tes données** : pronostics d'avant-match comparés aux résultats (réussite réelle contre réussite
   attendue), et comparaison avec « l'équipe en meilleure forme ».
 
-Rien ne peut prévoir le tirage : à long terme, chaque mise perd en moyenne la marge du bookmaker, quel que soit le
-pronostic. Le bilan permet de le vérifier sur les matchs réellement relevés.
+**Estimateur multi-signaux** (`predictNextMatch`, modules `predictMultiMarket` / `predictTeamStrength` /
+`predictEnsemble`) : au-delà des cotes seules, quatre signaux sont fusionnés — cotes 1X2 dé-marginalisées, modèle
+de Poisson ajusté sur le score exact, force d'équipe Glicko-lite (Elo dynamique), et Markov d'ordre 1 sur la suite
+d'issues. Les poids ne sont pas réglés à la main : ils minimisent la **log-loss hors échantillon** (backtest
+walk-forward, information strictement antérieure à chaque match), avec régularisation vers l'uniforme pour éviter
+le surapprentissage. L'objectif est la **calibration** (prédire les bonnes probabilités), pas le « coup sûr ». Tant
+que l'historique compte moins de 20 matchs, l'estimateur s'en tient aux cotes.
+
+Rien ne peut prévoir le tirage : ces signaux ne font qu'estimer au mieux la loi d'issue. À long terme, chaque mise
+perd en moyenne la marge du bookmaker, quel que soit le pronostic. Le bilan permet de le vérifier sur les matchs
+réellement relevés.
 
 ### Recherche de prédiction (avant diffusion)
 
@@ -56,7 +65,8 @@ falsifiable et sa sortie figure dans le relevé de diagnostic (Plus → Réglage
 - **B — périodicité sur l'index de round** (`app/src/core/predictPeriodicity.ts`) : information mutuelle
   `I(issue ; round mod k)`, loi nulle par permutation, correction de Bonferroni, **et** confirmation hors échantillon
   (G-test sur les derniers rounds). Le verdict n'est `STRUCTURE_DETECTED` que si les deux garde-fous passent ; sinon
-  `NULL_EXPECTED`. La branche n'influence le pronostic que si une structure est confirmée (`predict.ts::exploitableStructure`).
+  `NULL_EXPECTED`. Cette branche ne prend la main sur l'estimateur multi-signaux (`predictNextMatch`) que si une
+  structure est **confirmée hors échantillon** ; sinon elle reste dormante et le pronostic découle des cotes et des signaux calibrés.
 - **C — graine temporelle** : sans matière — les résultats ne portent pas d'horodatage de génération en millisecondes.
 
 > **Vérité de fond inchangée : si le Test B revient null ou non confirmé hors échantillon, aucune branche exploitable

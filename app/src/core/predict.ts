@@ -296,6 +296,9 @@ export function backtest(finished: MatchRow[], oddsOf: (key: string) => OddsRow[
 /** Probabilité que plusieurs pronostics indépendants passent tous (pari combiné). */
 export const combined = (probabilities: number[]) => probabilities.reduce((a, p) => a * p, 1);
 
+// Estimateur multi-signaux calibré (cotes + Poisson + Elo + Markov, poids ajustés walk-forward).
+export { predictNextMatch, fitBlendWeights, applyEnsemble, buildPredictorSignals, type PredictorSignals, type BlendWeights } from "./predictEnsemble";
+
 /** Historique joué → rounds {roundId, outcome} triés, pour le test de périodicité. */
 export function playedRounds(history: MatchRow[]): PlayedRound[] {
   return history
