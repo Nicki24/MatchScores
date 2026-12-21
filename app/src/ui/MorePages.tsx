@@ -225,6 +225,7 @@ export function SettingsPage() {
     const since = new Date(Date.now() - 6 * 3600_000).toISOString();
     const raw = new RawSummary();
     const bet261Stats: Bet261AdapterStats = { detectedCaptures: 0, parsedMatchesFromPlayouts: 0, parseErrors: [] };
+    const playoutIds = new Set<string>();
     await db.raw_captures
       .where("captured_at")
       .above(since)
@@ -234,12 +235,17 @@ export function SettingsPage() {
         if (r.kind !== "dom" && detectBet261({ url: r.url, body: r.payload })) {
           bet261Stats.detectedCaptures++;
           try {
-            bet261Stats.parsedMatchesFromPlayouts += normalizeBet261({ url: r.url, body: r.payload, id: r.id }).playoutsParsedCount;
+            const nb = normalizeBet261({ url: r.url, body: r.payload, id: r.id });
+            bet261Stats.parsedMatchesFromPlayouts += nb.playoutsParsedCount;
+            if (/\/playout\b/.test(r.url)) for (const m of nb.matches) playoutIds.add(m.external_id);
           } catch (e) {
             if (bet261Stats.parseErrors.length < 20) bet261Stats.parseErrors.push({ url: r.url, message: (e as Error).message });
           }
         }
       });
+    const known = await db.aliases.bulkGet([...playoutIds].map((id) => `bet261|${id}`));
+    const unmatched = [...playoutIds].filter((_, i) => !known[i]);
+    Object.assign(bet261Stats, { playoutMatched: playoutIds.size - unmatched.length, playoutUnmatched: unmatched.length, playoutUnmatchedSample: unmatched.slice(-24) });
     const history = await db.matches.where("source_id").equals("bet261").toArray();
     const playedOutcomes = playedRounds(history);
     const finishedKeys = history.filter((m) => m.status === "finished").map((m) => m.key);

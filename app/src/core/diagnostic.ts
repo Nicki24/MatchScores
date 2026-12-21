@@ -122,6 +122,11 @@ export type { BiasReport };
 export interface Bet261AdapterStats {
   detectedCaptures: number;
   parsedMatchesFromPlayouts: number;
+  /** Entrées de playout rattachées à un match connu (même identifiant que dans une liste) / non rattachées. */
+  playoutMatched?: number;
+  playoutUnmatched?: number;
+  /** Quelques identifiants non rattachés, pour comparer avec ceux des listes. */
+  playoutUnmatchedSample?: string[];
   parseErrors: { url: string; message: string }[];
 }
 

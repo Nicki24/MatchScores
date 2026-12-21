@@ -189,6 +189,15 @@ export function parseStandingsText(text: string): StandingInput[] {
 }
 
 const SCORE_TOKEN = /^(\d{1,2})\s*[-:–]\s*(\d{1,2})$/;
+
+/** Minute de jeu affichée (« 07' », « 45+2' », « 63’ »), sinon undefined. */
+export function liveMinute(lines: string[]): number | undefined {
+  for (const l of lines) {
+    const m = l.match(/^(\d{1,3})(?:\s*\+\s*\d{1,2})?\s*['’′]$/);
+    if (m) return Number(m[1]);
+  }
+  return undefined;
+}
 const isTeamLine = (l: string) => l.length >= 2 && l.length <= 40 && /[a-zà-ÿ]{2,}/i.test(l) && !NOISE.test(l) && !isRoundLine(l) && !LEAGUE_HINT.test(l);
 
 export function parseResultsText(text: string, reference: Date): MatchInput[] {
@@ -196,8 +205,14 @@ export function parseResultsText(text: string, reference: Date): MatchInput[] {
   let league: string | undefined;
   let round: number | undefined;
   const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  // Match EN COURS (bet261 : « Live » puis « 07' ») : les scores affichés sont provisoires. Les lire comme
+  // résultats finals enregistrait des 0-0 au coup d'envoi (relevé 21/12 : 226 nuls pour 104 attendus).
+  // Terminé seulement si la minute atteint 90 ou si la page l'écrit (« Terminé », « FT »…).
+  const minute = liveMinute(lines);
+  const ended = lines.some((l) => /^(termin[ée]s?|fin du match|full ?time|ft)$/i.test(l));
+  const status: MatchInput["status"] = minute != null && minute < 90 && !ended ? "live" : "finished";
   const push = (home: string, hs: number, as: number, away: string) =>
-    out.push({ external_id: domId(round, undefined, cleanName(home), cleanName(away)), league, round, home_team: cleanName(home), away_team: cleanName(away), status: "finished", home_score: hs, away_score: as, fuzzy: round == null });
+    out.push({ external_id: domId(round, undefined, cleanName(home), cleanName(away)), league, round, home_team: cleanName(home), away_team: cleanName(away), status, home_score: hs, away_score: as, fuzzy: round == null });
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (isRoundLine(line)) {

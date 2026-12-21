@@ -254,15 +254,17 @@ async function replayTick() {
   const recentUrls = cycles.filter((c) => c.url).map((c) => c.url!);
 
   const urls: string[] = [];
-  // 1) Capture active des RÉSULTATS (toujours) : playout des journées jouées non encore résolues.
-  //    Sans ça, une journée reste « scheduled » tant que l'utilisateur n'ouvre pas l'écran résultats.
-  // Par l'index des heures de coup d'envoi : seules les 35 dernières minutes comptent (pas toute la base)
-  const bet261Matches = await db.matches
-    .where("kickoff_at")
-    .between(new Date(Date.now() - 35 * 60_000).toISOString(), new Date().toISOString())
-    .filter((m) => m.source_id === COLLECTOR_SOURCE && (m.status === "scheduled" || m.status === "finished"))
-    .toArray();
-  urls.push(...buildPlayoutUrls(bet261Matches, recentUrls, Date.now()));
+  // 1) Rejeu actif des RÉSULTATS : coupé (relevé 21/12). La page demande elle-même le playout de chaque
+  //    journée 1 s avant le coup d'envoi (capturé à chaque fois), alors que nos rejeux, même avec l'URL
+  //    exacte de la page, recevaient tous 504. On ne les relance que si le réglage « replay » est activé.
+  if (await getSetting(db, "replay", false)) {
+    const bet261Matches = await db.matches
+      .where("kickoff_at")
+      .between(new Date(Date.now() - 35 * 60_000).toISOString(), new Date().toISOString())
+      .filter((m) => m.source_id === COLLECTOR_SOURCE && (m.status === "scheduled" || m.status === "finished"))
+      .toArray();
+    urls.push(...buildPlayoutUrls(bet261Matches, recentUrls, Date.now()));
+  }
 
   // 2) Re-lecture générique des listes (cotes fraîches) seulement si la méthode B est activée.
   if (await getSetting(db, "replay", false)) {

@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 2026-12-21 (résultats faussés par le direct + vérification de la vitesse)
+
+Relevé 17:56 (version 2.0.30) :
+- **Vitesse réglée** : texte de page lu en 9 ms (médiane, contre 5 s), liste de journée en 31 ms (contre 7–22 s).
+- **Faux résultats 0-0** : le texte de la page PENDANT le direct (« Live | 07' | Newcastle | 0 | - | 0 | N. Forest »)
+  était lu comme un résultat final et, 3 s après le playout API, écrasait le vrai score. D'où le Test C :
+  226 nuls observés pour 104 attendus, « écart confirmé » — un artefact, pas une propriété de bet261.
+  - `text.ts` : minute de jeu affichée (< 90') ⇒ statut « live » ; « terminé » seulement à 90' ou si la page l'écrit.
+  - `store.ts` : un résultat API (B/C) n'est jamais remplacé par le texte (D) ; un score en direct suit le match
+    tant qu'aucun résultat final n'est connu.
+  - `repairDomResults` (une fois, en arrière-plan) : efface les scores auxquels le texte a participé puis relit les
+    captures conservées avec les règles corrigées.
+- **Saison 182170 : playouts non rattachés** — 12 entrées par journée, identifiants différents de ceux de la liste
+  (10 matchs) : aucun résultat API ne se rattache. Le relevé compte désormais `playoutMatched` / `playoutUnmatched`.
+- **Rejeu des playouts coupé** (sauf réglage « replay ») : la page le demande elle-même 1 s avant le coup d'envoi,
+  nos rejeux recevaient tous 504 même avec l'URL exacte.
+- Tests : `tests/unit/liveResults.test.ts` (séquence réelle liste → playout → direct, fin à 90', priorité API, réparation).
+
 ## 2026-12-21 (retard de l'appli sur bet261 + rejeu des résultats)
 
 Constat (relevés 16:05 et 16:30, téléphone TECNO KI5q) : les matchs et pronos apparaissaient bien après bet261.

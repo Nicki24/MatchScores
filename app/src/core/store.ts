@@ -224,6 +224,13 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
       const incomingStatus = m.status ?? "scheduled";
       const status: MatchStatus = prev && STATUS_ORDER[prev.status] > STATUS_ORDER[incomingStatus] ? prev.status : incomingStatus;
       const hasScore = m.home_score != null && m.away_score != null;
+      // Score retenu : un résultat API (B/C) n'est jamais remplacé par le texte de la page (D) ;
+      // un score en direct suit le match tant qu'aucun résultat final n'est connu.
+      const apiFinal = prev?.status === "finished" && prev.home_score != null && (prev.result_methods ?? []).some((x) => x !== "D");
+      const takeScore =
+        hasScore &&
+        (prev?.home_score == null || (incomingStatus === "finished" && !(method === "D" && apiFinal)) || (incomingStatus === "live" && prev?.status !== "finished"));
+      const finalFromThis = takeScore && incomingStatus === "finished";
       const row: MatchRow = {
         key,
         source_id: sourceId,
@@ -239,13 +246,13 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
         // déduite du texte affiché (méthode D) lors d'une première lecture.
         kickoff_at: (method !== "D" ? m.kickoff_at : undefined) ?? prev?.kickoff_at ?? m.kickoff_at,
         status,
-        home_score: hasScore && (prev?.home_score == null || incomingStatus === "finished") ? m.home_score : prev?.home_score,
-        away_score: hasScore && (prev?.away_score == null || incomingStatus === "finished") ? m.away_score : prev?.away_score,
+        home_score: takeScore ? m.home_score : prev?.home_score,
+        away_score: takeScore ? m.away_score : prev?.away_score,
         first_seen_at: prev?.first_seen_at ?? capturedAt,
         updated_at: capturedAt,
         methods: [...new Set([...(prev?.methods ?? []), method])],
-        score_method: prev?.score_method ?? (hasScore && incomingStatus === "finished" ? method : undefined),
-        result_methods: hasScore && incomingStatus === "finished" ? [...new Set([...(prev?.result_methods ?? []), method])] : prev?.result_methods,
+        score_method: finalFromThis && (prev?.score_method == null || prev.score_method === "D") ? method : prev?.score_method,
+        result_methods: finalFromThis ? [...new Set([...(prev?.result_methods ?? []), method])] : prev?.result_methods,
       };
       // Rien de neuf (le texte de la page est relu toutes les 3 s) : on ne réécrit la ligne que pour
       // rafraîchir sa fraîcheur, au plus une fois par minute. Chaque écriture relance les calculs de l'écran.
@@ -357,6 +364,28 @@ export async function repairBet261Odds(db: MatchScoresDB) {
     }
   }
   await setSetting(db, BET261_ODDS_REPAIR, true);
+}
+
+/**
+ * Réparation unique des résultats (relevé 21/12) : le texte d'un match EN COURS (« Live 07' … 0 - 0 »)
+ * était lu comme un résultat final et écrasait le vrai score de l'API (excès massif de 0-0 / nuls).
+ * 1) tout score auquel le texte a participé est effacé (on ne sait plus s'il venait de l'API ou du texte) ;
+ * 2) la période couverte par les captures brutes conservées est relue avec les règles corrigées.
+ * Plus ancien que ces captures : le match reste « terminé » mais sans score (exclu du bilan et des tests).
+ */
+export const DOM_RESULTS_REPAIR = "repair.dom_results_v1";
+export async function repairDomResults(db: MatchScoresDB, onProgress?: (done: number, total: number) => void) {
+  if (await getSetting(db, DOM_RESULTS_REPAIR, false)) return;
+  await db.matches
+    .filter((m) => (m.result_methods ?? []).includes("D") || (m.status === "finished" && m.score_method === "D"))
+    .modify((m) => {
+      delete m.home_score;
+      delete m.away_score;
+      delete m.score_method;
+      delete m.result_methods;
+    });
+  await renormalize(db, onProgress);
+  await setSetting(db, DOM_RESULTS_REPAIR, true);
 }
 
 async function latestLeague(db: MatchScoresDB, sourceId: string) {
