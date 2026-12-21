@@ -73,11 +73,11 @@ describe("flux bet261 réel", () => {
   it("le playout termine le match connu sans écraser noms ni couple, puis n'est plus redemandé", async () => {
     await ingest(`${API}/round/33`, { round: { expectedStart: iso(T0 + 60_000), roundNumber: 0, matches: [apiMatch(20, 33, "Manchester Blue", "Brighton", [1.35, 5.82, 6.84])] } }, T0);
     const after = T0 + 2 * 60_000;
-    expect(buildPlayoutUrls(await all(), [`${API}/8035/matches`], after)).toEqual([`${API}/round/33/playout`]);
+    expect(buildPlayoutUrls(await all(), [`${API}/8035/matches`, `${API}/round/33?eventCategoryId=182160&getNext=false`], after)).toEqual([`${API}/round/33/playout?eventCategoryId=182160&parentEventCategoryId=8035`]);
     await ingest(`${API}/round/33/playout`, { matches: [{ id: 20, entryPointId: 8035, goals: [{ minute: 30, homeScore: 1, awayScore: 0 }, { minute: 80, homeScore: 2, awayScore: 1 }], expectedStart: SENTINEL }] }, after);
     const [m] = await all();
     expect(m).toMatchObject({ status: "finished", home_score: 2, away_score: 1, home_team: "Manchester Blue", away_team: "Brighton", pair: "manchesterblue|brighton" });
-    expect(buildPlayoutUrls(await all(), [`${API}/8035/matches`], after + 1000)).toEqual([]);
+    expect(buildPlayoutUrls(await all(), [`${API}/8035/matches`, `${API}/round/33?eventCategoryId=182160&getNext=false`], after + 1000)).toEqual([]);
   });
 
   it("un playout de matchs jamais listés ne crée pas de lignes anonymes", async () => {

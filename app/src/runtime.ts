@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 import { db, dbReady } from "./db";
 import type { CollectorMeta } from "./core/diagnostic";
+import { CaptureQueue } from "./core/captureQueue";
 import { getSetting, ingestCapture, pruneStorage, type IngestResult } from "./core/store";
 import { buildPlayoutUrls } from "./core/replayPlan";
 import type { CaptureKind } from "./core/types";
@@ -83,33 +84,60 @@ export function toast(text: string) {
 
 /* ---------- Enregistrement des captures (file d'attente : une transaction à la fois) ---------- */
 
-let queue: Promise<unknown> = Promise.resolve();
+type CaptureInput = { source: string; kind: CaptureKind; url: string; body: string; frame?: string; status?: number; method?: string; at?: number };
+const queue = new CaptureQueue<{ c: CaptureInput; done: (r: IngestResult | undefined) => void }>();
+let pumping = false;
 let minuteData = 0;
 
-export function enqueueCapture(c: { source: string; kind: CaptureKind; url: string; body: string; frame?: string; status?: number; method?: string; at?: number }) {
-  const job = queue.then(async () => {
-    await dbReady;
-    // Source désactivée dans les réglages (F6) : capture ignorée
-    if ((await db.sources.get(c.source))?.enabled === false) return undefined;
-    const r: IngestResult = await ingestCapture(db, {
-      source_id: c.source,
-      kind: c.kind,
-      url: c.url,
-      frame: c.frame,
-      status: c.status,
-      method: c.method,
-      payload: c.body,
-      captured_at: new Date(c.at ?? Date.now()).toISOString(),
-    });
-    // Une lecture inchangée confirme aussi que les données affichées sont à jour
-    const hasData = r.unchanged || r.matches + r.odds + r.standings > 0;
-    if (hasData) minuteData++;
-    const now = new Date().toISOString();
-    set({ captures: state.captures + 1, lastCaptureAt: now, ...(hasData ? { dataCaptures: state.dataCaptures + 1, lastDataAt: now } : {}) });
-    return r;
+/**
+ * Met une capture en file (voir core/captureQueue.ts : réponses API d'abord, une seule capture de
+ * texte en attente par page). Résout avec le résultat, ou undefined si remplacée par une plus récente.
+ */
+export function enqueueCapture(c: CaptureInput): Promise<IngestResult | undefined> {
+  return new Promise((resolve) => {
+    const dom = c.kind === "dom";
+    queue.push({ value: { c, done: resolve }, priority: dom ? 1 : 0, coalesceKey: dom ? `${c.source}|${c.frame ?? c.url}` : undefined, onDrop: () => resolve(undefined) });
+    void pump();
   });
-  queue = job.catch(() => undefined);
-  return job;
+}
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      const { c, done } = item.value;
+      try {
+        done(await ingestOne(c));
+      } catch {
+        done(undefined);
+      }
+    }
+  } finally {
+    pumping = false;
+  }
+}
+
+async function ingestOne(c: CaptureInput): Promise<IngestResult | undefined> {
+  await dbReady;
+  // Source désactivée dans les réglages (F6) : capture ignorée
+  if ((await db.sources.get(c.source))?.enabled === false) return undefined;
+  const r: IngestResult = await ingestCapture(db, {
+    source_id: c.source,
+    kind: c.kind,
+    url: c.url,
+    frame: c.frame,
+    status: c.status,
+    method: c.method,
+    payload: c.body,
+    captured_at: new Date(c.at ?? Date.now()).toISOString(),
+  });
+  // Une lecture inchangée confirme aussi que les données affichées sont à jour
+  const hasData = r.unchanged || r.matches + r.odds + r.standings > 0;
+  if (hasData) minuteData++;
+  const now = new Date().toISOString();
+  set({ captures: state.captures + 1, lastCaptureAt: now, ...(hasData ? { dataCaptures: state.dataCaptures + 1, lastDataAt: now } : {}) });
+  return r;
 }
 
 /* ---------- Messages de l'appli Android ---------- */
@@ -228,7 +256,12 @@ async function replayTick() {
   const urls: string[] = [];
   // 1) Capture active des RÉSULTATS (toujours) : playout des journées jouées non encore résolues.
   //    Sans ça, une journée reste « scheduled » tant que l'utilisateur n'ouvre pas l'écran résultats.
-  const bet261Matches = await db.matches.where("source_id").equals(COLLECTOR_SOURCE).filter((m) => m.status === "scheduled" || m.status === "finished").toArray();
+  // Par l'index des heures de coup d'envoi : seules les 35 dernières minutes comptent (pas toute la base)
+  const bet261Matches = await db.matches
+    .where("kickoff_at")
+    .between(new Date(Date.now() - 35 * 60_000).toISOString(), new Date().toISOString())
+    .filter((m) => m.source_id === COLLECTOR_SOURCE && (m.status === "scheduled" || m.status === "finished"))
+    .toArray();
   urls.push(...buildPlayoutUrls(bet261Matches, recentUrls, Date.now()));
 
   // 2) Re-lecture générique des listes (cotes fraîches) seulement si la méthode B est activée.

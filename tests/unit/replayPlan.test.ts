@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bet261ApiBase, buildPlayoutUrls, playoutUrl, unresolvedPlayoutRounds } from "../../app/src/core/replayPlan";
+import { bet261ApiBase, bet261ApiParams, buildPlayoutUrls, playoutUrl, unresolvedPlayoutRounds } from "../../app/src/core/replayPlan";
 import type { MatchRow } from "../../app/src/core/types";
 
 const API = "https://hg-event-api-prod.sporty-tech.net/api/instantleagues/";
@@ -32,9 +32,22 @@ describe("bet261ApiBase", () => {
   });
 });
 
-describe("playoutUrl", () => {
-  it("suit le chemin réel du relevé : …/instantleagues/round/{N}/playout (sans identifiant d'instance)", () => {
-    expect(playoutUrl(API, 33)).toBe("https://hg-event-api-prod.sporty-tech.net/api/instantleagues/round/33/playout");
+describe("playoutUrl / bet261ApiParams (URLs réelles du relevé 21/12)", () => {
+  it("compose l'URL exacte de la page : saison + instance (sans elles : 504)", () => {
+    expect(playoutUrl(API, 11, "182160", "8035")).toBe(`${API}round/11/playout?eventCategoryId=182160&parentEventCategoryId=8035`);
+  });
+  it("lit instance, saison courante et saison de chaque journée ; getNext=true ne date pas la journée", () => {
+    const p = bet261ApiParams([
+      `${API}8035/matches`,
+      `${API}round/31/playout?eventCategoryId=182151&parentEventCategoryId=8035`,
+      `${API}round/16?eventCategoryId=182160&getNext=true`,
+      `${API}round/8?eventCategoryId=182160&getNext=false`,
+    ])!;
+    expect(p.instance).toBe("8035");
+    expect(p.category).toBe("182160");
+    expect(p.categoryOfRound.get(31)).toBe("182151");
+    expect(p.categoryOfRound.get(8)).toBe("182160");
+    expect(p.categoryOfRound.has(16)).toBe(false);
   });
 });
 
@@ -73,9 +86,16 @@ describe("unresolvedPlayoutRounds", () => {
 });
 
 describe("buildPlayoutUrls", () => {
-  it("compose base + journées non résolues ; vide si l'API n'a pas été vue", () => {
+  const seen = [`${API}8035/matches`, `${API}round/33?eventCategoryId=182160&getNext=false`];
+  it("compose l'URL complète des journées non résolues ; vide si l'API, l'instance ou la saison manquent", () => {
     const rows = [match({ key: "a", round: 33, status: "scheduled", kickoff_at: min(-1) })];
-    expect(buildPlayoutUrls(rows, [`${API}8035/matches`], T0)).toEqual([`${API}round/33/playout`]);
+    expect(buildPlayoutUrls(rows, seen, T0)).toEqual([`${API}round/33/playout?eventCategoryId=182160&parentEventCategoryId=8035`]);
+    expect(buildPlayoutUrls(rows, [`${API}8035/matches`], T0)).toEqual([]);
     expect(buildPlayoutUrls(rows, ["https://autre.site/x"], T0)).toEqual([]);
+  });
+  it("laisse d'abord la page demander le playout (délai de grâce après le coup d'envoi)", () => {
+    const rows = [match({ key: "a", round: 33, status: "scheduled", kickoff_at: min(0) })];
+    expect(buildPlayoutUrls(rows, seen, T0 + 20_000)).toEqual([]);
+    expect(buildPlayoutUrls(rows, seen, T0 + 50_000)).toHaveLength(1);
   });
 });

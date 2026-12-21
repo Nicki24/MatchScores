@@ -1,5 +1,27 @@
 # Journal des modifications
 
+## 2026-12-21 (retard de l'appli sur bet261 + rejeu des résultats)
+
+Constat (relevés 16:05 et 16:30, téléphone TECNO KI5q) : les matchs et pronos apparaissaient bien après bet261.
+Mesures dans le relevé : lecture d'un texte de page **5 s en médiane (jusqu'à 33 s)**, d'une liste de journée
+**7 à 22 s** ; or la page envoie son texte toutes les 3 s pendant le direct (scores qui changent).
+
+- **File d'attente** (`core/captureQueue.ts`, `runtime.ts`) : FIFO unique → la liste de la journée suivante attendait
+  derrière des dizaines de textes périmés. Désormais les réponses API passent d'abord, et une seule capture de
+  texte reste en attente par page (la plus récente).
+- **Écriture des cotes** (`store.ts::applyOdds`) : une lecture et une écriture groupées par lot au lieu de deux
+  requêtes par cote (~380 par liste).
+- **Lignes de match** : plus réécrites toutes les 3 s si rien ne change (fraîcheur rafraîchie au plus 1×/min) ;
+  chaque écriture relançait tous les calculs de l'écran.
+- **Bilan des pronos** : recalculé seulement quand un nouveau résultat arrive (au lieu de relire ~18 000 cotes à
+  chaque écriture).
+- **Rejeu des résultats** : la page demande `…/round/{N}/playout?eventCategoryId={saison}&parentEventCategoryId=8035` ;
+  nous l'appelions sans ces paramètres → **504 à chaque fois** (aucun rejeu réussi dans les relevés). URL corrigée
+  (saison de chaque journée lue dans les URLs de la page), délai de grâce de 45 s pour laisser la page le faire elle-même,
+  requête limitée aux 35 dernières minutes par index.
+- **Réponses d'erreur** `{code, correlationId}` (fin de saison, 504) : ignorées au lieu de compter comme erreurs de lecture.
+- Tests : file (priorité, fusion), URLs réelles du relevé, délai de grâce, corps d'erreur. 108 tests verts.
+
 ## 2026-12-21 (collecte sans surveillance + Test C, écarts statistiques)
 
 - **Relance automatique de la collecte** : après 5 minutes sans aucune donnée, l'appli recharge la page bet261

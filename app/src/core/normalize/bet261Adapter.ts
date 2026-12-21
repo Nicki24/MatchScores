@@ -222,6 +222,9 @@ export function normalizeBet261(rawCapture: { url: string; body: string; id?: nu
     throw new NormalizationError(rawCapture.url, "corps non-JSON");
   }
 
+  // Réponse d'erreur du serveur ({code, correlationId} : fin de saison pour getNext=true, 504…) : rien à lire, pas une erreur de lecture
+  if (isObj(root) && "correlationId" in root && !("matches" in root) && !("round" in root) && !("rounds" in root)) return batch;
+
   const isPlayout = /\/playout\b/.test(rawCapture.url);
   const isRanking = /\/ranking\b/.test(rawCapture.url);
 

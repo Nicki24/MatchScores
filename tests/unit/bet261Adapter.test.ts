@@ -171,3 +171,11 @@ describe("marchés réels bet261 (pièges HT/FT, mi-temps, combinés, équipe, F
     expect(bet261Market("+/-", ["> 2.5", "< 2.5"])).toBe("OU2.5");
   });
 });
+
+describe("réponses d'erreur du serveur (relevé 21/12)", () => {
+  it("{code, correlationId} (fin de saison, 504…) ⇒ batch vide, pas d'erreur de lecture", () => {
+    const body = JSON.stringify({ code: 1, correlationId: "c70341f3ec9d5508", additionalData: null });
+    expect(normalizeBet261({ url: `${EP}/round/38?eventCategoryId=182151&getNext=true`, body }).matches).toEqual([]);
+    expect(normalizeBet261({ url: `${EP}/round/31/playout?eventCategoryId=182151&parentEventCategoryId=8035`, body }).playoutsParsedCount).toBe(0);
+  });
+});

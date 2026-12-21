@@ -247,6 +247,9 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
         score_method: prev?.score_method ?? (hasScore && incomingStatus === "finished" ? method : undefined),
         result_methods: hasScore && incomingStatus === "finished" ? [...new Set([...(prev?.result_methods ?? []), method])] : prev?.result_methods,
       };
+      // Rien de neuf (le texte de la page est relu toutes les 3 s) : on ne réécrit la ligne que pour
+      // rafraîchir sa fraîcheur, au plus une fois par minute. Chaque écriture relance les calculs de l'écran.
+      if (prev && sameContent(prev, row) && Date.parse(capturedAt) - Date.parse(prev.updated_at) < TOUCH_MS) continue;
       await db.matches.put(row);
     }
 
@@ -285,19 +288,41 @@ export async function applyBatch(db: MatchScoresDB, sourceId: string, batch: Nor
 
 /** Cotes d'un lot, rattachées aux matchs connus (via le lot ou les alias). À appeler dans une transaction incluant odds et aliases. */
 async function applyOdds(db: MatchScoresDB, sourceId: string, keys: Map<string, string>, odds: NormalizedBatch["odds"], method: Method, capturedAt: string) {
+  if (!odds.length) return;
+  const keyOf = new Map<string, string>();
   for (const o of odds) {
-    const matchKey = keys.get(o.external_id) ?? (await db.aliases.get(`${sourceId}|${o.external_id}`))?.key;
-    if (!matchKey) continue;
-    const last = await db.odds
-      .where("[match_key+market+selection]")
-      .equals([matchKey, o.market, o.selection])
-      .filter((x) => x.method === method)
-      .last();
-    // Historique : une ligne par changement de cote et par méthode (F2) — permet de comparer les méthodes entre elles
-    if (!last || last.value !== o.value) {
-      await db.odds.add({ match_key: matchKey, market: o.market, selection: o.selection, value: o.value, captured_at: capturedAt, method });
-    }
+    if (keyOf.has(o.external_id)) continue;
+    const k = keys.get(o.external_id) ?? (await db.aliases.get(`${sourceId}|${o.external_id}`))?.key;
+    if (k) keyOf.set(o.external_id, k);
   }
+  const matchKeys = [...new Set(keyOf.values())];
+  if (!matchKeys.length) return;
+  // Une seule lecture pour tout le lot (au lieu de deux requêtes par cote) : dernière valeur par issue et par méthode
+  const last = new Map<string, { id: number; value: number }>();
+  for (const r of await db.odds.where("match_key").anyOf(matchKeys).toArray()) {
+    if (r.method !== method) continue;
+    const k = `${r.match_key}|${r.market}|${r.selection}`;
+    const l = last.get(k);
+    if (!l || (r.id ?? 0) > l.id) last.set(k, { id: r.id ?? 0, value: r.value });
+  }
+  const rows: OddsRow[] = [];
+  for (const o of odds) {
+    const matchKey = keyOf.get(o.external_id);
+    if (!matchKey) continue;
+    const k = `${matchKey}|${o.market}|${o.selection}`;
+    // Historique : une ligne par changement de cote et par méthode (F2) — permet de comparer les méthodes entre elles
+    if (last.get(k)?.value === o.value) continue;
+    last.set(k, { id: Number.MAX_SAFE_INTEGER, value: o.value });
+    rows.push({ match_key: matchKey, market: o.market, selection: o.selection, value: o.value, captured_at: capturedAt, method });
+  }
+  if (rows.length) await db.odds.bulkAdd(rows);
+}
+
+/** Fraîcheur d'une ligne de match : réécrite au plus une fois par minute si rien d'autre ne change. */
+const TOUCH_MS = 60_000;
+function sameContent(a: MatchRow, b: MatchRow): boolean {
+  const strip = ({ updated_at: _u, ...rest }: MatchRow) => JSON.stringify(rest, Object.keys(rest).sort());
+  return strip(a) === strip(b);
 }
 
 /**

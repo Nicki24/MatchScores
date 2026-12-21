@@ -16,9 +16,16 @@ import { Disclaimer, groupByRound } from "./MatchesPages";
 
 const lossPct = (v: number) => `${Math.abs(v * 100).toFixed(1).replace(".", ",")} %`;
 
+/** Dernier bilan calculé : il ne change que lorsqu'un nouveau résultat arrive. */
+let backtestCache: { sig: string; value: Backtest } | undefined;
+
 /** Bilan des pronostics sur les matchs terminés de la source (les 1 500 plus récents). */
 function useBacktest(source: string): Backtest | undefined {
   return useLiveQuery(async () => {
+    // Relu à chaque écriture en base (toutes les quelques secondes) : on ne recharge les milliers de
+    // cotes que si le nombre de matchs terminés a changé (lecture d'index, quasi gratuite).
+    const sig = `${source}|${await db.matches.where("status").equals("finished").count()}`;
+    if (backtestCache?.sig === sig) return backtestCache.value;
     const finished = await db.matches
       .where("status")
       .equals("finished")
@@ -32,7 +39,9 @@ function useBacktest(source: string): Backtest | undefined {
       if (list) list.push(r);
       else byMatch.set(r.match_key, [r]);
     }
-    return backtest(recent, (k) => byMatch.get(k) ?? []);
+    const value = backtest(recent, (k) => byMatch.get(k) ?? []);
+    backtestCache = { sig, value };
+    return value;
   }, [source]);
 }
 
