@@ -5,6 +5,7 @@
  * Poisson (buts de chaque équipe) ajusté sur les cotes 1X2 et plus/moins de 2.5 buts.
  * Aucun pronostic n'est une certitude : chaque issue est accompagnée de son risque.
  */
+import type { BiasMatch } from "./biasDetector";
 import { marketsOf, type MarketOdds } from "./analysis";
 import { teamKey } from "./normalize/util";
 import { buildConditionalTriple, scanRoundPeriodicity, type Outcome, type PlayedRound } from "./predictPeriodicity";
@@ -298,6 +299,20 @@ export const combined = (probabilities: number[]) => probabilities.reduce((a, p)
 
 // Estimateur multi-signaux calibré (cotes + Poisson + Elo + Markov, poids ajustés walk-forward).
 export { predictNextMatch, fitBlendWeights, applyEnsemble, buildPredictorSignals, type PredictorSignals, type BlendWeights } from "./predictEnsemble";
+
+/** Historique joué → matchs du Test C : score, ordre de jeu, probabilités 1X2 d'avant-match (cotes d'ouverture). */
+export function biasMatches(history: MatchRow[], odds: OddsRow[]): BiasMatch[] {
+  const byMatch = new Map<string, OddsRow[]>();
+  for (const o of odds) if (o.market === "1X2") (byMatch.get(o.match_key) ?? byMatch.set(o.match_key, []).get(o.match_key)!).push(o);
+  return history
+    .filter((m) => m.status === "finished" && m.home_score != null && m.away_score != null)
+    .map((m) => {
+      const main = openingMarkets(byMatch.get(m.key) ?? []).find((x) => x.market === "1X2");
+      const p = (s: string) => main?.selections.find((x) => x.selection === s)?.probability;
+      const implied = main && main.selections.length === 3 ? { p1: p("1")!, pX: p("X")!, p2: p("2")! } : undefined;
+      return { home: m.home_score!, away: m.away_score!, at: m.kickoff_at ?? m.updated_at, implied };
+    });
+}
 
 /** Historique joué → rounds {roundId, outcome} triés, pour le test de périodicité. */
 export function playedRounds(history: MatchRow[]): PlayedRound[] {

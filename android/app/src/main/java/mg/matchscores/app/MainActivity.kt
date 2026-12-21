@@ -340,6 +340,7 @@ class MainActivity : Activity() {
                 val urls = m.optJSONArray("urls") ?: JSONArray()
                 collector.evaluateJavascript("window.__msReplay && window.__msReplay($urls)", null)
             }
+            "reloadCollector" -> if (collectorStarted) collector.reload() else startCollector()
             "shot" -> sendToUi(JSONObject().put("t", "shot").put("dataUrl", collectorShot() ?: JSONObject.NULL).toString())
             "saveFile" -> receiveChunk(m)
             "notify" -> notifyUser(m.optString("title"), m.optString("text"))

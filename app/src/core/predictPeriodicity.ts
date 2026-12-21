@@ -110,6 +110,9 @@ function gammln(x: number): number {
   for (let j = 0; j < 6; j++) ser += c[j] / ++y;
   return -tmp + Math.log((2.5066282746310005 * ser) / x);
 }
+/** P(χ²_df ≥ x) — loi du khi-deux (réutilisée par biasDetector). */
+export const chi2Sf = (x: number, df: number) => gammq(df / 2, x / 2);
+
 /** Q(a,x) = fonction gamma incomplète supérieure régularisée. */
 function gammq(a: number, x: number): number {
   if (x <= 0) return 1;

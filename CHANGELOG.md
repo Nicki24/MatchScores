@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 2026-12-21 (collecte sans surveillance + Test C, écarts statistiques)
+
+- **Relance automatique de la collecte** : après 5 minutes sans aucune donnée, l'appli recharge la page bet261
+  (le collecteur est réinjecté au chargement), au plus une fois toutes les 10 minutes. Déjà en place : collecteur
+  actif écran masqué, réinjection à chaque chargement, redémarrage après plantage du moteur WebView, dernière page restaurée.
+- **`biasDetector.ts` (Test C)** : trois tests sur l'historique joué, même discipline que le Test B
+  (Bonferroni sur la partie d'apprentissage + confirmation obligatoire sur la partie tenue à l'écart, α = 1 %) :
+  calibration des cotes d'ouverture (χ², df 2), mémoire (suites de Wald–Wolfowitz sur « victoire domicile »),
+  et, à titre descriptif seulement, scores vs Poisson global (le mélange d'équipes suffit à créer un écart).
+  Verdict `DEVIATION_CONFIRMED` / `NULL_EXPECTED` dans le relevé (`biasTest`) et une carte dans Réglages.
+  NIST SP 800-22 vise des suites de bits du générateur, que bet261 n'expose pas : on teste les issues observables.
+- Tests : `tests/unit/biasDetector.test.ts` (monde honnête ⇒ NULL ≥ 95 % des graines ; cotes mal calibrées,
+  0-0 gonflés et séquence à mémoire détectés ; petit échantillon sans erreur).
+
 ## 2026-12-20 (onglet Matchs : cotes qui débordent des cartes)
 
 Constat (captures 17:42) : dans Matchs, la rangée de cotes et la légende de la barre sortaient des cartes,

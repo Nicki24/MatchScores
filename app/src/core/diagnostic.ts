@@ -3,6 +3,7 @@
  * WebSockets, texte affiché, résultat de la lecture), à envoyer pour écrire
  * l'adaptateur dédié. Taille limitée, aucune donnée de compte (filtrée à la source).
  */
+import { detectBias, type BiasMatch, type BiasReport } from "./biasDetector";
 import { scanRoundPeriodicity, type PermScanResult, type PlayedRound } from "./predictPeriodicity";
 import { PF_TOKENS, scanProvablyFair } from "./provablyFair";
 import type { CycleLog, RawCapture } from "./types";
@@ -112,7 +113,11 @@ export interface DiagnosticInput {
   playedOutcomes?: PlayedRound[];
   /** Compteurs de l'adaptateur dédié bet261 (point A/L2). */
   bet261Stats?: Bet261AdapterStats;
+  /** Matchs joués (score + probabilités d'avant-match) pour le Test C (écarts statistiques). */
+  biasMatches?: BiasMatch[];
 }
+
+export type { BiasReport };
 
 export interface Bet261AdapterStats {
   detectedCaptures: number;
@@ -177,6 +182,7 @@ export function buildDiagnostic(input: DiagnosticInput) {
     totals: { ...input.counts, rawCaptures: summary.total, cycles: input.cycles.length, errors: input.cycles.filter((c) => c.error).length },
     provablyFair,
     periodicityTest: runPeriodicity(input.playedOutcomes),
+    biasTest: detectBias(input.biasMatches ?? []),
     bet261AdapterStats: input.bet261Stats ?? { detectedCaptures: 0, parsedMatchesFromPlayouts: 0, parseErrors: [] },
     endpoints,
     websockets,

@@ -2,10 +2,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
 import { db } from "../db";
-import { buildDiagnostic, diagnosticFileName, RawSummary, type Bet261AdapterStats, type PeriodicityTestReport, type ProvablyFairReport } from "../core/diagnostic";
+import { buildDiagnostic, diagnosticFileName, RawSummary, type Bet261AdapterStats, type BiasReport, type PeriodicityTestReport, type ProvablyFairReport } from "../core/diagnostic";
 import { marketsOf } from "../core/analysis";
 import { detectBet261, normalizeBet261 } from "../core/normalize/bet261Adapter";
-import { playedRounds } from "../core/predict";
+import { biasMatches, playedRounds } from "../core/predict";
 import { METHOD_LABELS, retainedMethod, scoreMethods, type MethodScore } from "../core/quality";
 import { renormalize, setSetting } from "../core/store";
 import { APP_VERSION, metas, requestCollectorShot, saveFile, setDemo, toast, useRuntime } from "../runtime";
@@ -69,6 +69,8 @@ function ScoreRow({ s }: { s: MethodScore }) {
     </Card>
   );
 }
+
+const BIAS_LABELS: Record<string, string> = { poisson_scores: "Scores vs Poisson", odds_calibration: "Calibration des cotes", runs_home_win: "Mémoire (suites)" };
 
 export function QualityPage() {
   const [source] = useViewSource();
@@ -215,6 +217,7 @@ export function SettingsPage() {
   const [progress, setProgress] = useState<string>();
   const [pf, setPf] = useState<ProvablyFairReport>();
   const [peri, setPeri] = useState<PeriodicityTestReport>();
+  const [bias, setBias] = useState<BiasReport>();
   const counts = useLiveQuery(async () => ({ raw: await db.raw_captures.count(), matches: await db.matches.count(), odds: await db.odds.count(), standings: await db.standings.count() }), []);
 
   const createDiagnostic = async () => {
@@ -237,7 +240,10 @@ export function SettingsPage() {
           }
         }
       });
-    const playedOutcomes = playedRounds(await db.matches.where("source_id").equals("bet261").toArray());
+    const history = await db.matches.where("source_id").equals("bet261").toArray();
+    const playedOutcomes = playedRounds(history);
+    const finishedKeys = history.filter((m) => m.status === "finished").map((m) => m.key);
+    const biasInput = biasMatches(history, finishedKeys.length ? await db.odds.where("match_key").anyOf(finishedKeys).toArray() : []);
     const cycles = await db.cycles
       .where("started_at")
       .above(since)
@@ -255,9 +261,11 @@ export function SettingsPage() {
       screenshot,
       playedOutcomes,
       bet261Stats,
+      biasMatches: biasInput,
     });
     setPf(report.provablyFair);
     setPeri(report.periodicityTest);
+    setBias(report.biasTest);
     saveFile(diagnosticFileName(), "application/json", JSON.stringify(report, null, 1));
     setProgress(undefined);
     if (!rt.native) toast("Relevé téléchargé");
@@ -335,6 +343,29 @@ export function SettingsPage() {
         </Card>
       </Section>
 
+      {bias && (
+        <Section title="Diagnostic avancé : écarts statistiques (Test C)">
+          <Card className="p-4" data-testid="bias-test">
+            <div className="flex items-center gap-2">
+              <span className={cx("rounded px-2 py-0.5 text-xs font-medium", bias.verdict === "DEVIATION_CONFIRMED" ? "bg-amber-500 text-black" : "bg-slate-700 text-slate-200")}>{bias.verdict}</span>
+              <span className="text-xs text-slate-400">{bias.sample} matchs joués</span>
+            </div>
+            <ul className="mt-2 space-y-1 text-xs text-slate-400 tabular">
+              {bias.tests.map((t) => (
+                <li key={t.test}>
+                  <span className="text-slate-300">{BIAS_LABELS[t.test]}</span>
+                  {t.affectsVerdict ? "" : " (descriptif)"} :{" "}
+                  {t.ran ? `p Bonferroni = ${t.pTrainBonferroni!.toFixed(4)} · contrôle p = ${t.pHoldout != null ? t.pHoldout.toFixed(4) : "—"} · ${t.confirmed ? "écart confirmé" : "pas d'écart confirmé"}` : t.skipped}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-slate-500">
+              Seule une mauvaise calibration des cotes confirmée sur les matchs tenus à l'écart remettrait en cause E[gain] = −marge du bookmaker. Un écart
+              au Poisson ne prouve pas un générateur défaillant. Détails dans le relevé (section <code>biasTest</code>).
+            </p>
+          </Card>
+        </Section>
+      )}
       {peri && (
         <Section title="Test périodicité (Test B)">
           <Card className="p-4" data-testid="periodicity-test">

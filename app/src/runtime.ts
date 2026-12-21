@@ -202,6 +202,17 @@ async function minuteTick() {
     set({ emptyCycles: empty, alert });
     sendNative({ t: "notify", title: "MatchScores : collecte interrompue", text: "Aucune donnée depuis 3 cycles." });
   } else set({ emptyCycles: empty, ...(empty === 0 ? { alert: undefined } : {}) });
+  // Collecte sans surveillance : si plus rien n'arrive, on recharge la page bet261 (le collecteur est
+  // réinjecté au chargement). Au plus une fois toutes les 10 min, pour ne pas boucler si le site est en panne.
+  if (state.native && collectorWatchdog(empty, Date.now())) sendNative({ t: "reloadCollector" });
+}
+
+let lastReloadAt = 0;
+/** Recharger après 5 minutes sans donnée, puis au plus toutes les 10 minutes tant que rien ne revient. */
+export function collectorWatchdog(emptyCycles: number, now: number): boolean {
+  if (emptyCycles < 5 || now - lastReloadAt < 10 * 60_000) return false;
+  lastReloadAt = now;
+  return true;
 }
 
 /* ---------- Méthode B : relecture des adresses JSON repérées ---------- */
