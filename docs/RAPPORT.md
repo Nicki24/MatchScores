@@ -1,6 +1,6 @@
 # MatchScores — rapport complet du projet
 
-*Dépôt `Nicki24/MatchScores` · branche de développement `claude/affectionate-babbage-kzz0d5` · état au 21/12/2026 (dernier commit 0caa2fd)*
+*Dépôt `Nicki24/MatchScores` · branche de développement `claude/affectionate-babbage-kzz0d5` · état au 22/12/2026 (dernier commit 7e01f01, APK publié le 22/12 à 12:28, heure de Madagascar)*
 
 APK à jour : https://github.com/Nicki24/MatchScores/releases/download/matchscores-android/MatchScores.apk
 
@@ -14,11 +14,15 @@ APK à jour : https://github.com/Nicki24/MatchScores/releases/download/matchscor
 4. Phase 3 (20/12 matin) — recherche de prédiction et lecture dédiée bet261
 5. Phase 4 (20/12) — estimateur multi-signaux (lot U)
 6. Phase 5 (20/12 après-midi) — corrections à partir de tes captures
-7. Ce que l'on sait de bet261 (relevé du 20/12)
-8. Architecture actuelle
-9. Vérifications automatiques et builds
-10. Chronologie des commits
-11. Reste à faire
+7. Phase 6 (21/12) — fiabilité de la collecte, vitesse, résultats justes, Test C
+8. Phase 7 (22/12) — relevé de la nuit : le verdict sur 1 420 matchs
+9. Phase 8 (22/12) — nouvelle identité visuelle (logo anneau 1 · X · 2)
+10. Taux de réussite : ce que l'appli peut et ne peut pas faire
+11. Ce que l'on sait de bet261
+12. Architecture actuelle
+13. Vérifications automatiques et builds
+14. Chronologie des commits
+15. Reste à faire
 
 ---
 
@@ -148,7 +152,80 @@ Détail du correctif 5 (le plus récent) :
 
 ---
 
-## 7. Ce que l'on sait de bet261 (relevé du 20/12)
+## 7. Phase 6 (21/12) — fiabilité de la collecte, vitesse, résultats justes, Test C
+
+| # | Problème | Cause trouvée | Correction | Commit |
+|---|---|---|---|---|
+| 1 | La collecte pouvait caler sans que l'appli s'en rende compte | Aucune surveillance | **Chien de garde** : 5 minutes sans donnée → la page bet261 est rechargée (au plus une fois toutes les 10 min) | ecfc3f2 |
+| 2 | Chercher un biais autrement que par la périodicité | — | **Test C** : calibration des cotes, séries de victoires à domicile, répartition des scores ; correction de Bonferroni + vérification sur des matchs mis de côté | ecfc3f2 |
+| 3 | Matchs affichés jusqu'à 18 min en retard, pronos en retard | Chaque lecture d'écran (toutes les secondes) faisait la queue derrière les réponses de l'API ; écritures en base une par une (5 s à 22 s par lot sur le téléphone) | **File prioritaire** (API d'abord, une seule lecture d'écran en attente), écritures groupées : 5 s → 9 ms, 22 s → 31 ms | 13b75de |
+| 4 | Faux résultats 0-0 | Le texte du direct (« 07' Newcastle 0 - 0 ») était lu comme un score final et écrasait le vrai résultat de l'API | Le direct reste « en cours » ; un score de l'API n'est jamais écrasé par le texte affiché ; **réparation** des scores déjà faussés ; rejeu des résultats coupé (bet261 le refusait : erreurs 504) | 997109b |
+| 5 | Écran figé ~40 s après chaque journée (relevé du 22/12) | Le bilan des pronos relisait les cotes des ~1 400 matchs à chaque nouveau résultat | Pronostic d'avant-match gardé en mémoire : seules les cotes des 10 nouveaux matchs sont lues | f4ddd95 |
+
+Partie d'une demande du 21/12 **non réalisée**, par choix : placement automatique de paris, délais
+aléatoires pour échapper à la détection des robots, et mises déclenchées sur des résultats lus avant leur
+affichage. Seuls le chien de garde et le Test C ont été retenus.
+
+---
+
+## 8. Phase 7 (22/12) — relevé de la nuit : le verdict sur 1 420 matchs
+
+Relevé du 22/12 à 11:29 (collecte depuis le matin, version 2.0.31) :
+
+- **Technique** : 0 erreur, 0 rejet du serveur, journée intégrée en 0,4 à 0,6 s, 500 résultats sur 590
+  rattachés à leur match (85 % ; les 90 autres portent des identifiants d'une autre série et ne créent
+  aucun faux match).
+- **Calibration des cotes** (851 matchs) : domicile 404 observés pour 402 attendus, nuls 197 pour 191,
+  extérieur 250 pour 258 ; vérification sur matchs mis de côté p = 0,59. **Les cotes de bet261 décrivent
+  exactement le tirage.**
+- **Test B** (répétition des résultats, 1 417 matchs) : rien de confirmé (p corrigé 0,65).
+- **Test C** : rien de confirmé. Seul écart : la répartition des scores, due aux différences de niveau
+  entre équipes, déjà intégrées dans les cotes (non exploitable).
+- **Provably fair** : champ présent, non exploitable.
+
+Conclusion : les pronostics de l'appli sont aussi justes que possible, et aucune faille n'apparaît dans ce
+qui a été mesuré. Une mise perd en moyenne la marge, environ 6,6 % sur le 1X2.
+
+---
+
+## 9. Phase 8 (22/12) — nouvelle identité visuelle (logo anneau 1 · X · 2)
+
+Propositions sur un canevas (3 logos, 2 écrans, palette, plan) ; logo A retenu, puis 5 étapes, un commit chacune :
+
+| Étape | Contenu | Commit |
+|---|---|---|
+| 1 | Logo anneau 1 · X · 2 (géométrie unique `logoGeometry.ts`, générateur `scripts/gen-logo.ts`), icône Android adaptative + monochrome (icônes à thème d'Android 13), icône ronde, écran de démarrage Android 12+, favicon, logo dans l'en-tête | b62a7ed |
+| 2 | Polices Inter et Space Grotesk embarquées (~70 ko, hors ligne) ; couleurs nommées : vert = 1, gris = X, cyan = 2 ; plus de dégradés | 123e02e |
+| 3 | Composants : barre 1 · X · 2 avec les cotes, avertissement repliable, tuiles de chiffres, compte à rebours, jauge probabilité / risque, repère de l'onglet actif | 302d92c |
+| 4 | Écrans : Matchs (cartes compactes), Pronos (marge et bilan en tête), Résultats, détail, Collecte, Plus | 78d2632 |
+| 5 | Test « aucun débordement » sur les 6 onglets, guide `design/README.md` | 7e01f01 |
+
+Collecte, base, calculs et `MainActivity.kt` : aucun changement.
+
+---
+
+## 10. Taux de réussite : ce que l'appli peut et ne peut pas faire
+
+**Match « assuré » : 0 %.** Le tirage est aléatoire et les cotes le décrivent exactement (section 8).
+Ordres de grandeur, tirés des cotes de bet261 et du relevé du 22/12 :
+
+| Pronostic | Réussite attendue | Gain moyen par mise |
+|---|---|---|
+| Issue la plus probable (1X2), tous matchs | ≈ 45 à 50 % (domicile gagne 47 % des matchs) | ≈ −6,6 % |
+| Les plus sûrs d'une journée (cote 1,35 à 1,60) | ≈ 60 à 70 % : 1 sur 3 perd | ≈ −6,6 % |
+| Double chance la plus sûre | ≈ 70 à 80 % | négatif (marge) |
+| Score exact le plus probable | ≈ 10 à 12 % | négatif, marge plus forte |
+| Combiné des 3 plus sûrs | ≈ 25 % | ≈ −18 % (la marge se multiplie) |
+
+Le chiffre exact de **ton** téléphone est affiché en direct dans Pronos → tuile « Bilan des pronos »
+(réussite réelle et réussite attendue). Ce que l'appli fait bien : dire quelle issue est la plus probable
+et de combien, et vérifier en continu que bet261 ne dérive pas. Ce qu'aucune version ne peut faire tant
+que les tests B et C restent négatifs : rendre une mise gagnante en moyenne.
+
+---
+
+## 11. Ce que l'on sait de bet261
+
 
 - Hôte API : `hg-event-api-prod.sporty-tech.net`, chemins `/api/instantleagues/…`.
 - `/{instance}/matches` → `{rounds:[{expectedStart, roundNumber, matches:[…]}]}` ; `/round/{N}` → `{round:{…}}`.
@@ -157,43 +234,55 @@ Détail du correctif 5 (le plus récent) :
 - Une journée ≈ toutes les 2 minutes ; numéros de journée 1 à 38 qui recommencent chaque saison (~76 min).
 - Chaque match propose **32 marchés** ; MatchScores n'en garde que 5 : 1X2, double chance, score exact,
   plus/moins 2,5, les deux équipes marquent.
-- Flux temps réel : WebSocket SignalR `hg-push-api-prod.sporty-tech.net` (fermeture des paris 5 s avant le coup d'envoi).
+- Flux temps réel : WebSocket SignalR `hg-push-api-prod.sporty-tech.net` (il concerne les vrais sports, pas les virtuels).
+- La page demande, 70 s avant chaque journée, la liste de la journée (10 matchs, ~380 cotes) et celle de la
+  journée suivante, puis les résultats (`/playout`) 1 s avant la fin. `eventCategoryId` = saison (change
+  toutes les ~76 min). Les requêtes rejouées par l'appli sont refusées (504) : seules comptent celles de la page.
+- Marge du bookmaker sur le 1X2 : ≈ 6 à 7 %.
 
 ---
 
-## 8. Architecture actuelle
+## 12. Architecture actuelle
 
 ```
 android/                     coquille Kotlin : WebView collecteur + WebView interface, pont natif (rejeu)
 app/src/collector/hook.ts    collecteur injecté dans bet261
-app/src/runtime.ts           réception des captures, rejeu des résultats, nettoyage périodique
+app/src/runtime.ts           réception des captures (file prioritaire), chien de garde, nettoyage périodique
+app/src/core/captureQueue.ts file prioritaire des captures (API avant texte affiché)
+app/src/core/biasDetector.ts Test C (écarts statistiques)
 app/src/core/normalize/      adaptateurs (générique + bet261Adapter)
 app/src/core/store.ts        base locale, fusion des matchs, historique des cotes, réparation
 app/src/core/upcoming.ts     prochaine journée ouverte
 app/src/core/replayPlan.ts   journées dont il faut aller chercher le résultat
 app/src/core/predict*.ts     pronostics, Test B, estimateur multi-signaux
-app/src/ui/                  onglets de l'appli
+app/src/ui/                  onglets de l'appli, logo (Logo.tsx, logoGeometry.ts), composants (kit.tsx)
+design/                      guide d'identité et logos SVG ; scripts/gen-logo.ts régénère les icônes
 tests/unit, tests/e2e        tests automatiques
 tools/ci, .github/workflows  test émulateur et publication de l'APK
 ```
 
 ---
 
-## 9. Vérifications automatiques et builds
+## 13. Vérifications automatiques et builds
 
-État au dernier commit : typecheck OK · **96 tests unitaires** (14 fichiers) · build OK ·
-**9 tests de bout en bout** dans le navigateur · test sur émulateur Android dans la CI.
+État au dernier commit : typecheck OK · **117 tests unitaires** (19 fichiers) · build OK ·
+**9 tests de bout en bout** dans le navigateur (dont « aucun débordement » sur chaque onglet) ·
+test sur émulateur Android dans la CI.
 
-Builds lancés à ta demande (« lance le build »), tous publiés au même lien fixe :
-après le lot U, après chaque correctif de la phase 5. Dernier build : run 50639948084, réussi,
-APK publié le 20/12 à 17:59 (heure de Madagascar).
+Builds lancés à ta demande (« lance le build »), tous réussis et publiés au même lien fixe :
 
-Incidents de CI rencontrés et réglés : image ubuntu trop récente pour Playwright, refus ponctuels du dépôt
-Maven (relance), tampon de capture d'écran de l'émulateur.
+| Run | Commit | Publié (heure de Madagascar) |
+|---|---|---|
+| 50639948084 | 0caa2fd | 20/12 17:59 |
+| 50735305547 | ecfc3f2 | 21/12 08:34 |
+| 50814182191 | 13b75de | 21/12 16:53 |
+| 50829586791 | 997109b | 21/12 18:13 |
+| 51012992936 | f4ddd95 | 22/12 11:48 |
+| 51020693955 | 7e01f01 | 22/12 12:28 |
 
 ---
 
-## 10. Chronologie des commits
+## 14. Chronologie des commits
 
 | Date | Commit | Résumé |
 |---|---|---|
@@ -208,19 +297,25 @@ Maven (relance), tampon de capture d'écran de l'émulateur.
 | 20/12 | 23f4a93, 8c926d2 | CI : navigateur, runner ubuntu-24.04 |
 | 20/12 | 9d47c81 | Test B + adaptateur bet261 + relevé enrichi |
 | 20/12 | 7589c75 | Estimateur multi-signaux (U1–U3) |
-| 20/12 | 9bd9ead | Pronos : matchs commencés écartés |
-| 20/12 | 3f22004 | Pronos : une seule journée |
-| 20/12 | b3503fb | Capture active des résultats |
-| 20/12 | ac97696 | CI : tampon capture d'écran |
+| 20/12 | 9bd9ead, 3f22004 | Pronos : matchs commencés écartés, une seule journée |
+| 20/12 | b3503fb, ac97696 | Capture active des résultats ; CI : tampon capture d'écran |
 | 20/12 | 793214d | Journées figées : vrai format API lu |
 | 20/12 | 0caa2fd | Marchés correctement classés, cartes sans débordement |
+| 21/12 | 0ff3416 | Rapport complet |
+| 21/12 | ecfc3f2 | Chien de garde de la collecte + Test C |
+| 21/12 | 13b75de | Retard de l'appli : file prioritaire, écritures groupées |
+| 21/12 | 997109b | Résultats : direct ≠ terminé, l'API prime, réparation |
+| 22/12 | f4ddd95 | Bilan des pronos incrémental (fin des blocages de 40 s) |
+| 22/12 | b62a7ed → 7e01f01 | Nouvelle identité visuelle (5 étapes) |
 
 ---
 
-## 11. Reste à faire
+## 15. Reste à faire
 
-1. **Vérifier l'APK actuel** sur ton téléphone : 3 cotes par carte dans Matchs, « Plus probable » à des valeurs
-   normales (souvent 40–50 %), pronos qui suivent la journée ouverte de bet261.
-2. **Verdict du Test B** : il faut au moins 30 matchs joués. Laisse la collecte tourner une ou deux heures,
-   puis envoie un relevé (Réglages → Créer le relevé).
-3. Selon ce relevé : contrôler que les résultats arrivent bien par l'API (méthode B/C) et que le bilan des pronos avance.
+1. **Vérifier l'APK du 22/12** : nouvelle icône (et version à thème), écran de démarrage, nouveaux écrans ;
+   plus de blocage de ~40 s après chaque journée. Une capture suffit si quelque chose s'affiche mal.
+2. **Un relevé après une ou deux heures** pour confirmer la fin des blocages (temps de lecture de l'écran).
+3. Proposé, non fait : **collecte en arrière-plan** (service Android au premier plan avec notification),
+   pour ne plus devoir garder l'appli ouverte.
+4. Les tests B et C continuent de tourner : si un jour un écart est confirmé sur des matchs mis de côté,
+   l'appli l'affichera.
