@@ -8,7 +8,7 @@ import type { MatchRow } from "../core/types";
 import { useLatestStandings, useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
 import { Button, Card, choiceLabel, ConfidencePill, cx, Empty, FormChips, fmtDateTime, fmtTime, Pill, ProbBar, scoreLabel, Section } from "./kit";
 
-const COLORS: Record<string, string> = { "1": "#34d399", X: "#94a3b8", "2": "#22d3ee" };
+const COLORS: Record<string, string> = { "1": "var(--color-home)", X: "var(--color-draw)", "2": "var(--color-away)" };
 
 export function Disclaimer() {
   return (

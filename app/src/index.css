@@ -1,12 +1,38 @@
 @import "tailwindcss";
 
+/* Polices embarquées dans l'APK (latin, polices variables) : l'appli n'en télécharge aucune. Licence OFL : assets/fonts. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("./assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2-variations");
+}
+
 @theme {
   --font-sans: "Inter", "Roboto", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Titres, cotes et pourcentages */
+  --font-display: "Space Grotesk", "Inter", "Roboto", ui-sans-serif, system-ui, sans-serif;
   --color-ink-950: #070b14;
   --color-ink-900: #0b111e;
   --color-ink-800: #121a2b;
   --color-ink-700: #1b2538;
   --color-ink-600: #283349;
+  /* Une couleur par issue, partout (logo, barres, pastilles) : 1 domicile, X nul, 2 extérieur */
+  --color-home: #34d399;
+  --color-draw: #94a3b8;
+  --color-away: #22d3ee;
+  /* Texte posé sur ces couleurs */
+  --color-on-home: #052e1f;
+  --color-on-draw: #0b111e;
+  --color-on-away: #06303a;
 }
 
 :root {
