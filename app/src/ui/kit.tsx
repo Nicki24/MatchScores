@@ -105,17 +105,6 @@ export function FormChips({ form }: { form?: string | FormLetter[] }) {
   );
 }
 
-/** Barre de probabilités (1 / X / 2). */
-export function ProbBar({ parts }: { parts: { label: string; value: number; color: string }[] }) {
-  return (
-    <div className="flex h-1.5 overflow-hidden rounded-full bg-white/8">
-      {parts.map((p) => (
-        <div key={p.label} style={{ width: `${Math.max(0, p.value) * 100}%`, background: p.color }} />
-      ))}
-    </div>
-  );
-}
-
 export function Toggle({ checked, onChange, label, hint, testId }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; testId?: string }) {
   return (
     <label className="flex cursor-pointer items-start justify-between gap-4 py-2">

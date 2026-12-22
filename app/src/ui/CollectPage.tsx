@@ -25,7 +25,7 @@ export function CollectPage({ onDemo }: { onDemo: () => void }) {
       <div>
         <Card className="p-5">
           <div className="flex items-center gap-2 font-bold">
-            <Globe className="h-5 w-5 text-cyan-300" /> Collecte bet261
+            <Globe className="h-5 w-5 text-away" /> Collecte bet261
           </div>
           <p className="mt-2 text-sm text-slate-300">
             La collecte fonctionne dans l'appli Android, depuis Madagascar : bet261 n'est pas accessible depuis l'étranger. Dans ce navigateur, tu
@@ -55,7 +55,7 @@ export function CollectPage({ onDemo }: { onDemo: () => void }) {
       <Card className="p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold">
-            <Radar className="h-5 w-5 text-emerald-300" /> Collecte bet261
+            <Radar className="h-5 w-5 text-home" /> Collecte bet261
           </div>
           {rt.lastDataAt && Date.now() - Date.parse(rt.lastDataAt) < 90_000 ? <Pill tone="green">● Données reçues</Pill> : <Pill tone="amber">En attente</Pill>}
         </div>

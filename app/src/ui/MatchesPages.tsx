@@ -1,24 +1,21 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowLeft, Radio, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Radio } from "lucide-react";
 import { db } from "../db";
 import { computeTable, favourite, headToHead, marketLabel, marketsOf, pct, selectionLabel, teamForm } from "../core/analysis";
 import { teamKey } from "../core/normalize/util";
 import { openingMarkets, outcomeOf, predict } from "../core/predict";
 import type { MatchRow } from "../core/types";
 import { useLatestStandings, useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
-import { Button, Card, choiceLabel, ConfidencePill, cx, Empty, FormChips, fmtDateTime, fmtTime, Pill, ProbBar, scoreLabel, Section } from "./kit";
+import { Button, Card, choiceLabel, ConfidencePill, Countdown, cx, Empty, FormChips, fmtDateTime, fmtTime, Notice, OddsBar, Pill, scoreLabel, Section } from "./kit";
 
 const COLORS: Record<string, string> = { "1": "var(--color-home)", X: "var(--color-draw)", "2": "var(--color-away)" };
 
 export function Disclaimer() {
   return (
-    <div className="mb-4 flex gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[.06] p-3 text-[12px] leading-snug text-amber-100/90">
-      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-      <p>
-        Les matchs virtuels sont tirés au sort par un générateur aléatoire : les pronostics sont des probabilités calculées à partir des cotes,
-        jamais des certitudes. MatchScores ne place aucun pari. Jouer comporte des risques : mise uniquement ce que tu peux perdre.
-      </p>
-    </div>
+    <Notice title="Des probabilités, jamais des certitudes" testId="disclaimer">
+      Les matchs virtuels sont tirés au sort par un générateur aléatoire : les pronostics sont des probabilités calculées à partir des cotes, jamais
+      des certitudes. MatchScores ne place aucun pari. Jouer comporte des risques : mise uniquement ce que tu peux perdre.
+    </Notice>
   );
 }
 
@@ -80,65 +77,59 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
       <Disclaimer />
       {upcoming.length === 0 && <Empty title="Pas de match à venir en ce moment">Les nouveaux matchs apparaissent dès que la page des matchs est ouverte dans l'onglet Collecte.</Empty>}
       {groupByRound(upcoming).map(([title, ms]) => (
-        <Section key={title} title={title} right={<span className="text-xs text-slate-500">{ms.length} matchs</span>}>
+        <Section
+          key={title}
+          title={title}
+          right={
+            <span className="shrink-0 text-xs text-slate-400">
+              {ms[0].status === "live" ? `${ms.length} matchs` : <Countdown at={ms[0].kickoff_at} />}
+            </span>
+          }
+        >
           <div className="space-y-2">
             {ms.map((m) => {
               const markets = marketsOf(odds?.get(m.key) ?? []);
               const main = markets.find((x) => x.market === "1X2") ?? markets.find((x) => x.market === "12");
               const fav = favourite(markets);
               return (
-                <Card key={m.key} className="min-w-0 overflow-hidden p-3" onClick={() => onOpen(m.key)}>
-                  <div data-testid="match-card" className="flex min-w-0 items-center gap-2">
-                    <div className="w-11 shrink-0 text-center text-xs text-slate-400">
-                      {m.status === "live" ? (
-                        <Pill tone="red">
-                          <Radio className="h-3 w-3" /> Direct
-                        </Pill>
-                      ) : (
-                        <span className="tabular">{fmtTime(m.kickoff_at)}</span>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold" data-testid="home">
+                <Card key={m.key} className="min-w-0 overflow-hidden p-3.5" onClick={() => onOpen(m.key)}>
+                  <div data-testid="match-card" className="min-w-0 space-y-2.5">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                      <div className="truncate text-[15px] font-semibold" data-testid="home">
                         {m.home_team}
                       </div>
-                      <div className="truncate font-semibold" data-testid="away">
+                      <div className="flex shrink-0 flex-col items-center text-xs text-slate-400">
+                        {m.status === "live" ? (
+                          <>
+                            <Pill tone="red">
+                              <Radio className="h-3 w-3" /> Direct
+                            </Pill>
+                            {m.home_score != null && (
+                              <span className="mt-0.5 font-display text-lg font-bold text-slate-100 tabular">
+                                {m.home_score}-{m.away_score}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="font-display tabular">{fmtTime(m.kickoff_at)}</span>
+                        )}
+                      </div>
+                      <div className="truncate text-right text-[15px] font-semibold" data-testid="away">
                         {m.away_team}
                       </div>
                     </div>
-                    {m.status === "live" && m.home_score != null && (
-                      <div className="shrink-0 text-lg font-bold tabular">
-                        {m.home_score}-{m.away_score}
+                    {main && <OddsBar selections={main.selections} />}
+                    {(main || fav) && (
+                      <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-slate-400 tabular">
+                        <span className="shrink-0">{main?.selections.map((x) => pct(x.probability)).join(" · ")}</span>
+                        {fav && (
+                          <span className="min-w-0 truncate text-right">
+                            Plus probable : <span className="font-semibold text-slate-200">{selectionLabel(fav.market, fav.selection, m)}</span>
+                          </span>
+                        )}
                       </div>
                     )}
-                    <div className="flex shrink-0 gap-1">
-                      {(main?.selections ?? []).map((s) => (
-                        <div key={s.selection} className="w-11 rounded-lg bg-white/6 py-1 text-center">
-                          <div className="text-[10px] text-slate-400">{s.selection}</div>
-                          <div className="text-sm font-bold tabular" data-testid={`odd-${s.selection}`}>
-                            {s.value.toFixed(2)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
                   </div>
-                  {main && (
-                    <div className="mt-2.5">
-                      <ProbBar parts={main.selections.map((s) => ({ label: s.selection, value: s.probability, color: COLORS[s.selection] ?? "#a5b4fc" }))} />
-                      <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-[11px] text-slate-400 tabular">
-                        {main.selections.map((s) => (
-                          <span key={s.selection} className="whitespace-nowrap">
-                            <span style={{ color: COLORS[s.selection] }}>●</span> {s.selection} {pct(s.probability)}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {fav && (
-                    <div className="mt-1.5 truncate text-[11px] text-slate-500">
-                      Plus probable selon la cote : <span className="text-slate-300">{selectionLabel(fav.market, fav.selection, m)}</span> ({pct(fav.probability)})
-                    </div>
-                  )}
                 </Card>
               );
             })}
@@ -149,11 +140,11 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
         <Section title="Issues les plus probables selon les cotes">
           <Card className="divide-y divide-white/5">
             {favourites.map(({ m, f }) => (
-              <div key={m.key} className="flex items-center justify-between gap-3 px-3 py-2 text-sm" onClick={() => onOpen(m.key)}>
+              <div key={m.key} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm" onClick={() => onOpen(m.key)}>
                 <span className="min-w-0 truncate">
                   {selectionLabel(f!.market, f!.selection, m)} <span className="text-slate-500">· {m.home_team} – {m.away_team}</span>
                 </span>
-                <span className="shrink-0 tabular text-slate-300">
+                <span className="shrink-0 font-display tabular text-slate-300">
                   {pct(f!.probability)} · {f!.odds.toFixed(2)}
                 </span>
               </div>
@@ -177,9 +168,9 @@ export function ResultsPage({ onOpen }: { onOpen: (key: string) => void }) {
         <Section key={title} title={title}>
           <Card className="divide-y divide-white/5">
             {ms.map((m) => (
-              <div key={m.key} data-testid="result-row" className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2 text-sm" onClick={() => onOpen(m.key)}>
+              <div key={m.key} data-testid="result-row" className="grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-2 text-sm" onClick={() => onOpen(m.key)}>
                 <span className="truncate text-right">{m.home_team}</span>
-                <span className="rounded-md bg-white/8 px-2 py-0.5 font-bold tabular">
+                <span className="rounded-md bg-ink-700 px-2 py-0.5 font-display font-bold tabular">
                   {m.home_score} - {m.away_score}
                 </span>
                 <span className="truncate">{m.away_team}</span>
@@ -263,7 +254,7 @@ export function MatchDetail({ matchKey, onClose }: { matchKey: string; onClose: 
   return (
     <div className="fixed inset-0 z-40 overflow-y-auto bg-ink-950 safe-bottom" data-testid="match-detail">
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-white/5 bg-ink-950/95 px-3 py-2 backdrop-blur">
-        <button className="grid h-9 w-9 place-items-center rounded-lg bg-white/6" onClick={onClose} aria-label="Retour">
+        <button className="grid h-11 w-11 place-items-center rounded-lg bg-ink-700" onClick={onClose} aria-label="Retour">
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0 text-sm text-slate-400">{roundTitle(m)}</div>
@@ -275,7 +266,7 @@ export function MatchDetail({ matchKey, onClose }: { matchKey: string; onClose: 
               <div className="font-bold">{m.home_team}</div>
               <div className="mt-1 text-xs text-slate-400">{lastStand[teamKey(m.home_team)] ? `${lastStand[teamKey(m.home_team)]}e` : ""}</div>
             </div>
-            <div className="text-2xl font-black tabular">{m.home_score != null ? `${m.home_score} - ${m.away_score}` : fmtTime(m.kickoff_at)}</div>
+            <div className="font-display text-2xl font-bold tabular">{m.home_score != null ? `${m.home_score} - ${m.away_score}` : fmtTime(m.kickoff_at)}</div>
             <div>
               <div className="font-bold">{m.away_team}</div>
               <div className="mt-1 text-xs text-slate-400">{lastStand[teamKey(m.away_team)] ? `${lastStand[teamKey(m.away_team)]}e` : ""}</div>
@@ -305,10 +296,10 @@ export function MatchDetail({ matchKey, onClose }: { matchKey: string; onClose: 
                       <div key={s.selection} className="flex items-center gap-2 text-sm">
                         <span className="w-28 truncate">{selectionLabel(mk.market, s.selection, m)}</span>
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
-                          <div className="h-full rounded-full bg-emerald-400/80" style={{ width: `${s.probability * 100}%` }} />
+                          <div className="h-full rounded-full" style={{ width: `${s.probability * 100}%`, background: COLORS[s.selection] ?? "var(--color-home)" }} />
                         </div>
                         <span className="w-10 text-right text-xs text-slate-400 tabular">{pct(s.probability)}</span>
-                        <span className="w-12 text-right font-bold tabular">{s.value.toFixed(2)}</span>
+                        <span className="w-12 text-right font-display font-bold tabular">{s.value.toFixed(2)}</span>
                       </div>
                     ))}
                   </div>
@@ -351,27 +342,27 @@ export function MatchDetail({ matchKey, onClose }: { matchKey: string; onClose: 
                 <div className="mt-1.5 space-y-1">
                   {pred.scores.map((s) => (
                     <div key={scoreLabel(s)} className="flex items-center gap-2 text-sm" data-testid="detail-score">
-                      <span className={cx("w-10 font-bold tabular", finished && s.home === m.home_score && s.away === m.away_score && "text-emerald-300")}>{scoreLabel(s)}</span>
+                      <span className={cx("w-10 font-bold tabular", finished && s.home === m.home_score && s.away === m.away_score && "text-home")}>{scoreLabel(s)}</span>
                       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
-                        <div className="h-full rounded-full bg-cyan-400/80" style={{ width: `${(s.probability / pred.scores[0].probability) * 100}%` }} />
+                        <div className="h-full rounded-full bg-away/80" style={{ width: `${(s.probability / pred.scores[0].probability) * 100}%` }} />
                       </div>
                       <span className="w-10 text-right text-xs text-slate-400 tabular">{pct(s.probability)}</span>
                     </div>
                   ))}
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center text-[11px] leading-tight text-slate-400">
-                  <div className="rounded-lg bg-white/5 p-2">
-                    <div className="text-sm font-bold text-slate-100 tabular">
+                  <div className="rounded-lg bg-ink-800 p-2">
+                    <div className="font-display text-sm font-bold text-slate-100 tabular">
                       {pred.expected.home.toFixed(1)} – {pred.expected.away.toFixed(1)}
                     </div>
                     buts attendus
                   </div>
-                  <div className="rounded-lg bg-white/5 p-2">
-                    <div className="text-sm font-bold text-slate-100 tabular">{pct(pred.over25)}</div>
+                  <div className="rounded-lg bg-ink-800 p-2">
+                    <div className="font-display text-sm font-bold text-slate-100 tabular">{pct(pred.over25)}</div>
                     plus de 2,5 buts
                   </div>
-                  <div className="rounded-lg bg-white/5 p-2">
-                    <div className="text-sm font-bold text-slate-100 tabular">{pct(pred.btts)}</div>
+                  <div className="rounded-lg bg-ink-800 p-2">
+                    <div className="font-display text-sm font-bold text-slate-100 tabular">{pct(pred.btts)}</div>
                     les deux marquent
                   </div>
                 </div>

@@ -4,14 +4,14 @@
  * pronostics sur les matchs terminés.
  */
 import { useLiveQuery } from "dexie-react-hooks";
-import { Target } from "lucide-react";
+import { ChevronDown, Target } from "lucide-react";
 import { db } from "../db";
 import { marketsOf, pct } from "../core/analysis";
 import { backtestWith, combined, expectedReturn, openingMarkets, predict, type Backtest, type Prediction } from "../core/predict";
 import { nextRoundUpcoming } from "../core/upcoming";
 import type { OddsRow } from "../core/types";
 import { useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
-import { Card, choiceLabel, ConfidencePill, cx, Empty, fmtTime, scoreLabel, Section } from "./kit";
+import { Card, choiceLabel, ConfidencePill, cx, Empty, fmtTime, ProbabilityMeter, scoreLabel, Section, StatTile } from "./kit";
 import { Disclaimer, groupByRound } from "./MatchesPages";
 
 const lossPct = (v: number) => `${Math.abs(v * 100).toFixed(1).replace(".", ",")} %`;
@@ -82,16 +82,31 @@ export function PredictionsPage({ onOpen }: { onOpen: (key: string) => void }) {
   return (
     <div>
       <Disclaimer />
-      <Card className="mb-5 p-4 text-[13px] leading-snug text-slate-300">
-        <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-          <Target className="h-4 w-4 text-emerald-300" /> Comment sont calculés les pronostics
-        </div>
-        <p className="mt-2">
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <StatTile
+          testId="margin-tile"
+          label="Marge bookmaker"
+          value={margin != null && margin > 0 ? lossPct(expectedReturn(margin)) : "—"}
+          hint="perdus en moyenne par mise, quel que soit le prono"
+        />
+        <StatTile
+          label="Bilan des pronos"
+          value={bt && bt.matches > 0 ? pct(bt.outcome.hits / bt.matches) : "—"}
+          hint={bt && bt.matches > 0 ? `justes sur ${bt.matches} matchs (attendu ${pct(bt.outcome.expected / bt.matches)})` : "après les premiers résultats"}
+        />
+      </div>
+      <details className="card group mb-5 text-[13px] leading-snug text-slate-300">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-semibold text-slate-100 [&::-webkit-details-marker]:hidden">
+          <Target className="h-4 w-4 text-home" aria-hidden="true" />
+          <span className="flex-1">Comment sont calculés les pronostics</span>
+          <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <p className="px-4 pb-4">
           À partir des cotes de bet261, marge du bookmaker retirée : c'est la meilleure estimation possible pour des matchs tirés au sort. Aucun match
           n'est sûr : le <b className="text-slate-100">risque</b> est la probabilité que le pronostic soit faux.
           {margin != null && margin > 0 && ` Avec la marge actuelle (${pct(margin)}), une mise perd en moyenne ${lossPct(expectedReturn(margin))} à long terme, quel que soit le pronostic.`}
         </p>
-      </Card>
+      </details>
 
       {preds.length === 0 ? (
         <Empty title="Pas de pronostic pour l'instant">Ils apparaissent dès que les cotes des prochains matchs sont relevées (onglet Collecte).</Empty>
@@ -100,24 +115,29 @@ export function PredictionsPage({ onOpen }: { onOpen: (key: string) => void }) {
           <Section title="Les moins risqués">
             <Card className="divide-y divide-white/5">
               {safe.map(({ m, p }) => (
-                <div key={m.key} data-testid="safe-pick" className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm" onClick={() => onOpen(m.key)}>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">{choiceLabel(p.outcome, m)}</div>
-                    <div className="truncate text-xs text-slate-500">
-                      {m.home_team} – {m.away_team} · {fmtTime(m.kickoff_at)}
+                <div key={m.key} data-testid="safe-pick" className="cursor-pointer space-y-2 px-3.5 py-3 text-sm" onClick={() => onOpen(m.key)}>
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold">{choiceLabel(p.outcome, m)}</div>
+                      <div className="truncate text-xs text-slate-400">
+                        {m.home_team} – {m.away_team} · {fmtTime(m.kickoff_at)}
+                      </div>
                     </div>
-                  </div>
-                  <div className="shrink-0 text-right tabular">
-                    <div className="font-bold" data-testid="safe-probability">
+                    <div className="shrink-0 font-display text-lg font-bold tabular" data-testid="safe-probability">
                       {pct(p.outcome.probability)}
                     </div>
-                    <div className="text-[11px] text-rose-300/90">risque {pct(1 - p.outcome.probability)}</div>
+                    {p.outcome.odds != null && <div className="w-13 shrink-0 rounded-lg bg-ink-700 py-1.5 text-center font-display font-bold tabular">{p.outcome.odds.toFixed(2)}</div>}
                   </div>
-                  {p.outcome.odds != null && <div className="w-12 shrink-0 rounded-lg bg-white/6 py-1 text-center font-bold tabular">{p.outcome.odds.toFixed(2)}</div>}
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <ProbabilityMeter value={p.outcome.probability} />
+                    </div>
+                    <span className="w-20 shrink-0 text-right text-xs text-rose-300 tabular">risque {pct(1 - p.outcome.probability)}</span>
+                  </div>
                 </div>
               ))}
               {safe.length >= 3 && (
-                <p className="px-3 py-2 text-[11px] text-slate-400">
+                <p className="px-3.5 py-2.5 text-xs text-slate-400">
                   Les 3 premiers dans un combiné : {pct(combined(safe.slice(0, 3).map((x) => x.p.outcome.probability)))} de chances qu'ils passent
                   tous.
                 </p>
@@ -138,7 +158,7 @@ export function PredictionsPage({ onOpen }: { onOpen: (key: string) => void }) {
                             <div className="truncate font-semibold">
                               {m.home_team} – {m.away_team}
                             </div>
-                            <div className="text-[11px] text-slate-500 tabular">{fmtTime(m.kickoff_at)}</div>
+                            <div className="font-display text-[11px] text-slate-400 tabular">{fmtTime(m.kickoff_at)}</div>
                           </div>
                           <ConfidencePill c={p.confidence} />
                         </div>
@@ -147,17 +167,17 @@ export function PredictionsPage({ onOpen }: { onOpen: (key: string) => void }) {
                           <span className="truncate font-semibold" data-testid="prediction-outcome">
                             {choiceLabel(p.outcome, m)}
                           </span>
-                          <span className="font-bold tabular">{pct(p.outcome.probability)}</span>
+                          <span className="font-display font-bold tabular">{pct(p.outcome.probability)}</span>
                           <span className="text-slate-400">Double chance</span>
                           <span className="truncate">{choiceLabel(p.safest, m)}</span>
-                          <span className="tabular">{pct(p.safest.probability)}</span>
+                          <span className="font-display tabular">{pct(p.safest.probability)}</span>
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" data-testid="prediction-scores">
                           <span className="text-slate-400">Score exact</span>
                           {p.scores.slice(0, 3).map((s, i) => (
                             <span
                               key={scoreLabel(s)}
-                              className={cx("rounded-md px-1.5 py-0.5 tabular", i === 0 ? "bg-emerald-400/15 font-bold text-emerald-200" : "bg-white/6 text-slate-300")}
+                              className={cx("rounded-md px-1.5 py-0.5 tabular", i === 0 ? "bg-home/15 font-bold text-emerald-200" : "bg-ink-700 text-slate-300")}
                             >
                               {scoreLabel(s)} · {pct(s.probability)}
                             </span>

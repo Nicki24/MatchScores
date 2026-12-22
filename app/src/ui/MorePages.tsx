@@ -160,7 +160,7 @@ export function QualityPage() {
                     </div>
                   </div>
                   <button
-                    className={cx("grid h-8 w-8 place-items-center rounded-lg", state === true ? "bg-emerald-400 text-emerald-950" : "bg-white/6")}
+                    className={cx("grid h-8 w-8 place-items-center rounded-lg", state === true ? "bg-home text-on-home" : "bg-ink-700")}
                     onClick={() => db.checks.put({ match_key: m.key, ok: true, checked_at: new Date().toISOString() })}
                     aria-label="Identique"
                   >
