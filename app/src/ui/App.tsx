@@ -6,6 +6,7 @@ import { setSetting } from "../core/store";
 import { CollectPage } from "./CollectPage";
 import { useViewSource } from "./hooks";
 import { cx, Pill } from "./kit";
+import { Logo } from "./Logo";
 import { MatchDetail, MatchesPage, ResultsPage, StandingsPage } from "./MatchesPages";
 import { JournalPage, QualityPage, SettingsPage } from "./MorePages";
 import { PredictionsPage } from "./PredictionsPage";
@@ -39,7 +40,7 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center gap-2 border-b border-white/5 px-4 py-3">
-        <span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-emerald-400 to-cyan-400 text-xs font-black text-emerald-950">MS</span>
+        <Logo size={34} className="shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-bold leading-tight">MatchScores</div>
           <div className="text-[11px] text-slate-500">Football virtuel · source : {source === "demo" ? "démo (simulée)" : source}</div>

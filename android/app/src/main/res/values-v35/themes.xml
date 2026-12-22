@@ -4,6 +4,10 @@
         <item name="android:windowBackground">@color/ink</item>
         <item name="android:statusBarColor">@color/ink</item>
         <item name="android:navigationBarColor">@color/ink</item>
+        <!-- Écran de démarrage d'Android 12+ : fond encre et logo anneau 1 · X · 2 -->
+        <item name="android:windowSplashScreenBackground">@color/ink</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
         <!-- Contenu sous les barres système géré par l'appli (marges appliquées dans MainActivity) -->
         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
