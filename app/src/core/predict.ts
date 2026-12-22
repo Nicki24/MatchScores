@@ -248,6 +248,14 @@ const POINTS = { "1": [3, 0], X: [1, 1], "2": [0, 3] } as const;
  * les probabilités annonçaient. Les matchs sont parcourus dans l'ordre chronologique.
  */
 export function backtest(finished: MatchRow[], oddsOf: (key: string) => OddsRow[]): Backtest {
+  return backtestWith(finished, (key) => predict(openingMarkets(oddsOf(key))));
+}
+
+/**
+ * Bilan à partir du pronostic d'avant-match de chaque match. Ce pronostic ne change plus une fois le
+ * match joué : l'appelant peut le garder en cache et ne lire les cotes que des nouveaux matchs.
+ */
+export function backtestWith(finished: MatchRow[], predictionOf: (key: string) => Prediction | undefined): Backtest {
   const out: Backtest = {
     matches: 0,
     outcome: { hits: 0, expected: 0 },
@@ -264,7 +272,7 @@ export function backtest(finished: MatchRow[], oddsOf: (key: string) => OddsRow[
     const actual = outcomeOf(m);
     const fh = recent.get(teamKey(m.home_team)) ?? [];
     const fa = recent.get(teamKey(m.away_team)) ?? [];
-    const pred = predict(openingMarkets(oddsOf(m.key)));
+    const pred = predictionOf(m.key);
     if (pred) {
       const hit = pred.outcome.selection === actual;
       out.matches++;

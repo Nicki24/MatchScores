@@ -263,7 +263,8 @@ export function SettingsPage() {
       raw,
       cycles,
       metas,
-      counts: { matches: counts?.matches ?? 0, odds: counts?.odds ?? 0, standings: counts?.standings ?? 0 },
+      // Lus ici : le compteur affiché peut ne pas être encore chargé (relevés à 0 match)
+      counts: { matches: await db.matches.count(), odds: await db.odds.count(), standings: await db.standings.count() },
       screenshot,
       playedOutcomes,
       bet261Stats,

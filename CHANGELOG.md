@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 2026-12-22 (relevé de la nuit : données propres, bilan incrémental)
+
+Relevé 11:29 (version 2.0.31, collecte depuis le matin) :
+- **Résultats justes** : calibration des cotes 404 / 197 / 250 observés pour 402 / 191 / 258 attendus (1 418 matchs),
+  plus d'excès de nuls. Test C : `NULL_EXPECTED` ; Test B (1 417 matchs) : `NULL_EXPECTED` (p corrigé 0,65).
+- **Playouts** : 500 rattachés sur 590 (85 %) ; les 90 autres ont des identifiants d'une autre série (aucun match créé).
+- **Lenteur résiduelle** : la première lecture après chaque playout prenait 38–52 s. Le bilan des pronos, invalidé
+  par 10 nouveaux résultats toutes les 2 min, relisait les cotes de ~1 400 matchs. Désormais `backtestWith` garde en
+  mémoire le pronostic d'avant-match de chaque match joué : seules les cotes des matchs nouvellement terminés sont lues.
+- Relevé : `totals` lus directement en base (ils valaient 0 quand le compteur affiché n'était pas encore chargé).
+
 ## 2026-12-21 (résultats faussés par le direct + vérification de la vitesse)
 
 Relevé 17:56 (version 2.0.30) :

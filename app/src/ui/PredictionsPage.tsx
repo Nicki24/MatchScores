@@ -7,7 +7,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Target } from "lucide-react";
 import { db } from "../db";
 import { marketsOf, pct } from "../core/analysis";
-import { backtest, combined, expectedReturn, predict, type Backtest } from "../core/predict";
+import { backtestWith, combined, expectedReturn, openingMarkets, predict, type Backtest, type Prediction } from "../core/predict";
 import { nextRoundUpcoming } from "../core/upcoming";
 import type { OddsRow } from "../core/types";
 import { useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
@@ -16,14 +16,15 @@ import { Disclaimer, groupByRound } from "./MatchesPages";
 
 const lossPct = (v: number) => `${Math.abs(v * 100).toFixed(1).replace(".", ",")} %`;
 
+/** Pronostic d'avant-match de chaque match terminé : figé une fois le match joué, gardé en mémoire. */
+const openingPredictions = new Map<string, Prediction | undefined>();
 /** Dernier bilan calculé : il ne change que lorsqu'un nouveau résultat arrive. */
 let backtestCache: { sig: string; value: Backtest } | undefined;
 
 /** Bilan des pronostics sur les matchs terminés de la source (les 1 500 plus récents). */
 function useBacktest(source: string): Backtest | undefined {
   return useLiveQuery(async () => {
-    // Relu à chaque écriture en base (toutes les quelques secondes) : on ne recharge les milliers de
-    // cotes que si le nombre de matchs terminés a changé (lecture d'index, quasi gratuite).
+    // Relu à chaque écriture en base : rien à faire tant que le nombre de matchs terminés est le même.
     const sig = `${source}|${await db.matches.where("status").equals("finished").count()}`;
     if (backtestCache?.sig === sig) return backtestCache.value;
     const finished = await db.matches
@@ -32,14 +33,17 @@ function useBacktest(source: string): Backtest | undefined {
       .filter((m) => m.source_id === source)
       .toArray();
     const recent = finished.sort((a, b) => a.updated_at.localeCompare(b.updated_at)).slice(-1500);
-    const keys = recent.map((m) => m.key);
+    // Relevé 22/12 : relire les cotes des ~1 400 matchs à chaque journée bloquait la base ~45 s sur le
+    // téléphone. On ne lit plus que celles des matchs nouvellement terminés (≈ 10 toutes les 2 min).
+    const missing = recent.map((m) => m.key).filter((k) => !openingPredictions.has(k));
     const byMatch = new Map<string, OddsRow[]>();
-    for (const r of keys.length ? await db.odds.where("match_key").anyOf(keys).toArray() : []) {
+    for (const r of missing.length ? await db.odds.where("match_key").anyOf(missing).toArray() : []) {
       const list = byMatch.get(r.match_key);
       if (list) list.push(r);
       else byMatch.set(r.match_key, [r]);
     }
-    const value = backtest(recent, (k) => byMatch.get(k) ?? []);
+    for (const k of missing) openingPredictions.set(k, predict(openingMarkets(byMatch.get(k) ?? [])));
+    const value = backtestWith(recent, (k) => openingPredictions.get(k));
     backtestCache = { sig, value };
     return value;
   }, [source]);
