@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 2026-12-22 (nouvelle identité visuelle : logo anneau 1·X·2)
+
+- **Logo** « anneau 1 · X · 2 » : icône Android adaptative (+ monochrome pour les icônes à thème
+  d'Android 13, icône ronde), écran de démarrage Android 12+, favicon, logo dans l'en-tête.
+  Géométrie unique (`logoGeometry.ts`) et générateur `scripts/gen-logo.ts`.
+- **Polices embarquées** Inter et Space Grotesk (~70 ko, hors ligne) ; **couleurs nommées**
+  home / draw / away ; plus de dégradés.
+- **Composants** : barre 1·X·2 avec les cotes, avertissement repliable, tuiles de chiffres, compte à
+  rebours, jauge probabilité / risque ; barre d'onglets avec repère actif.
+- **Écrans** Matchs (carte compacte), Pronos (marge et bilan en tête), Résultats, détail, Collecte, Plus.
+- Animations coupées si « réduire les animations » est activé.
+- Tests : géométrie du logo (3), aucun débordement horizontal sur chaque onglet, avertissement
+  repliable. Collecte, base et calculs inchangés. Guide : `design/README.md`.
+
 ## 2026-12-22 (relevé de la nuit : données propres, bilan incrémental)
 
 Relevé 11:29 (version 2.0.31, collecte depuis le matin) :

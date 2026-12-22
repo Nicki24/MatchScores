@@ -152,6 +152,16 @@ test("démo : l'appli s'utilise sans bet261", async ({ page }) => {
   expect(overflow).toBe(0);
   await page.getByTestId("tab-standings").click();
   await expect(page.getByTestId("standings").locator("tbody tr")).toHaveCount(20);
+  // Aucun onglet ne fait défiler la page de côté
+  for (const tab of ["matches", "predictions", "results", "standings", "collect", "more"]) {
+    await page.getByTestId(`tab-${tab}`).click();
+    await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute("aria-current", "page");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), tab).toBeLessThanOrEqual(0);
+  }
   await page.getByTestId("tab-matches").click();
+  // L'avertissement est replié en une ligne et s'ouvre d'un toucher
+  await expect(page.getByTestId("disclaimer")).not.toHaveAttribute("open");
+  await page.getByTestId("disclaimer").locator("summary").click();
+  await expect(page.getByText("MatchScores ne place aucun pari")).toBeVisible();
   await shot(page, "7-demo");
 });
