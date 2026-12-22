@@ -56,8 +56,8 @@ body {
 }
 
 .card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: var(--color-ink-900);
+  border: 1px solid var(--color-ink-700);
   border-radius: 16px;
 }
 
@@ -67,4 +67,16 @@ body {
 
 .safe-bottom {
   padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+
+/* Option « réduire les animations » du téléphone : aucune transition ni animation */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

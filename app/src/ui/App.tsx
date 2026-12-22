@@ -39,11 +39,11 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-2 border-b border-white/5 px-4 py-3">
+      <header className="flex items-center gap-3 border-b border-ink-700/70 px-4 py-3">
         <Logo size={34} className="shrink-0" />
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-bold leading-tight">MatchScores</div>
-          <div className="text-[11px] text-slate-500">Football virtuel · source : {source === "demo" ? "démo (simulée)" : source}</div>
+          <div className="font-display text-[17px] font-bold leading-tight">MatchScores</div>
+          <div className="truncate text-[11px] text-slate-400">Football virtuel · source : {source === "demo" ? "démo (simulée)" : source}</div>
         </div>
         {rt.demoRunning && <Pill tone="amber">Démo</Pill>}
         {rt.alert && <Pill tone="red">Alerte</Pill>}
@@ -58,7 +58,7 @@ export function App() {
           {tab === "collect" && <CollectPage onDemo={startDemo} />}
           {tab === "more" && (
             <div>
-              <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-white/5 p-1 text-sm">
+              <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl border border-ink-700 bg-ink-900 p-1 text-sm">
                 {(
                   [
                     ["quality", "Qualité"],
@@ -66,7 +66,7 @@ export function App() {
                     ["settings", "Réglages"],
                   ] as [More, string][]
                 ).map(([id, label]) => (
-                  <button key={id} data-testid={`more-${id}`} onClick={() => setMore(id)} className={cx("rounded-lg py-2 font-semibold", more === id ? "bg-white/10 text-white" : "text-slate-400")}>
+                  <button key={id} data-testid={`more-${id}`} onClick={() => setMore(id)} className={cx("min-h-10 rounded-lg py-2 font-semibold", more === id ? "bg-ink-700 text-white" : "text-slate-400")}>
                     {label}
                   </button>
                 ))}
@@ -79,11 +79,18 @@ export function App() {
         </div>
       </main>
 
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/5 bg-ink-950/95 backdrop-blur">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-ink-700 bg-ink-900/95 backdrop-blur">
         <div className="mx-auto grid max-w-xl grid-cols-6">
           {TABS.map(({ id, label, icon: Icon }) => (
-            <button key={id} data-testid={`tab-${id}`} onClick={() => setTab(id)} className={cx("flex flex-col items-center gap-0.5 py-2.5 text-[10.5px]", tab === id ? "text-emerald-300" : "text-slate-500")}>
-              <Icon className="h-5 w-5" />
+            <button
+              key={id}
+              data-testid={`tab-${id}`}
+              aria-current={tab === id ? "page" : undefined}
+              onClick={() => setTab(id)}
+              className={cx("relative flex min-h-12 flex-col items-center justify-center gap-0.5 pb-2 pt-2.5 text-[10.5px]", tab === id ? "font-semibold text-home" : "text-slate-400")}
+            >
+              <span className={cx("absolute top-0 h-[3px] w-6 rounded-b-full", tab === id ? "bg-home" : "bg-transparent")} aria-hidden="true" />
+              <Icon className="h-5 w-5" aria-hidden="true" />
               {label}
             </button>
           ))}
