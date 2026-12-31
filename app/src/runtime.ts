@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
 import { db, dbReady } from "./db";
 import type { CollectorMeta } from "./core/diagnostic";
 import { CaptureQueue } from "./core/captureQueue";
-import { getSetting, ingestCapture, pruneStorage, type IngestResult } from "./core/store";
+import { getSetting, ingestCapture, pruneStorage, setSetting, type IngestResult } from "./core/store";
 import { buildPlayoutUrls } from "./core/replayPlan";
 import type { CaptureKind } from "./core/types";
 import { defaultConfig, VirtualLeague } from "./core/sim/engine";
@@ -75,6 +75,25 @@ export function sendNative(msg: Record<string, unknown>) {
   } catch {
     /* hors Android */
   }
+}
+
+/* ---------- Collecte écran éteint (service Android au premier plan) ---------- */
+
+export const BACKGROUND_SETTING = "background";
+
+/**
+ * Allume ou coupe la collecte en arrière-plan côté Android. `ask` : après un geste de l'utilisateur
+ * seulement, l'appli demande l'autorisation des notifications et l'exemption d'économie de batterie.
+ */
+export async function setBackgroundCollect(on: boolean, ask = false) {
+  await setSetting(db, BACKGROUND_SETTING, on);
+  sendNative({ t: "background", on, ask });
+}
+
+/** Réapplique le réglage enregistré (activé par défaut) dès que bet261 est chargé dans le collecteur. */
+async function syncBackground() {
+  await dbReady;
+  sendNative({ t: "background", on: await getSetting(db, BACKGROUND_SETTING, true) });
 }
 
 export function toast(text: string) {
@@ -167,7 +186,8 @@ function onNative(m: NativeMessage) {
       metas.push({ ...(m as Record<string, unknown>), what: String(m.what), url: String(m.url ?? ""), at: new Date().toISOString() });
       if (metas.length > 500) metas.splice(0, metas.length - 500);
       break;
-    case "collector":
+    case "collector": {
+      const wasLoaded = state.collector.loadedOnce;
       set({
         collector: {
           visible: Boolean(m.visible),
@@ -177,6 +197,12 @@ function onNative(m: NativeMessage) {
           loadedOnce: state.collector.loadedOnce || (!m.loading && !!m.url),
         },
       });
+      if (!wasLoaded && state.collector.loadedOnce) void syncBackground();
+      break;
+    }
+    case "background":
+      // « Arrêter » depuis la notification : le choix est enregistré pour les prochains lancements
+      void setSetting(db, BACKGROUND_SETTING, Boolean(m.on));
       break;
     case "app":
       set({ native: true, nativeVersion: m.version as string | undefined });

@@ -61,11 +61,14 @@ class MainActivity : Activity() {
         private const val CHANNEL = "alerts"
         private const val STATE_URL = "collectorUrl"
         private const val STATE_VISIBLE = "collectorVisible"
+        /** Bouton « Arrêter » de la notification de collecte en arrière-plan. */
+        const val EXTRA_STOP_BACKGROUND = "stopBackground"
+        private const val REQUEST_BACKGROUND = 3
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private lateinit var ui: WebView
-    private lateinit var collector: WebView
+    private lateinit var ui: KeepAliveWebView
+    private lateinit var collector: KeepAliveWebView
     private lateinit var pane: LinearLayout
     private lateinit var barTitle: TextView
     private lateinit var collectorJs: String
@@ -75,6 +78,8 @@ class MainActivity : Activity() {
     private var collectorVisible = false
     private var collectorLoading = false
     private var retries = 0
+    /** Collecte écran éteint demandée par l'interface (réglage « Collecte en arrière-plan »). */
+    private var background = false
     private val chunks = HashMap<String, Array<String?>>()
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -126,12 +131,12 @@ class MainActivity : Activity() {
         bar.addView(barTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(reload)
 
-        collector = WebView(this)
+        collector = KeepAliveWebView(this)
         setupCollector()
         pane.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         pane.addView(collector, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        ui = WebView(this)
+        ui = KeepAliveWebView(this)
         setupUi()
 
         root.addView(pane, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -160,8 +165,15 @@ class MainActivity : Activity() {
         handleIntent(intent)
     }
 
-    /** Adresse de départ imposée (tests automatiques sur le site de test). */
+    /** Adresse de départ imposée (tests automatiques sur le site de test), ou « Arrêter » depuis la notification. */
     private fun handleIntent(intent: Intent?) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_STOP_BACKGROUND, false)) {
+            intent.removeExtra(EXTRA_STOP_BACKGROUND)
+            applyBackground(false)
+            // L'interface enregistre le choix : le réglage reste coupé aux prochains lancements
+            sendToUi(JSONObject().put("t", "background").put("on", false).toString())
+            return
+        }
         val url = intent?.getStringExtra("collectorUrl") ?: return
         if (url.startsWith("http://") || url.startsWith("https://")) {
             startCollector(url)
@@ -345,6 +357,62 @@ class MainActivity : Activity() {
             "saveFile" -> receiveChunk(m)
             "notify" -> notifyUser(m.optString("title"), m.optString("text"))
             "openExternal" -> openExternal(Uri.parse(m.optString("url")))
+            "background" -> {
+                applyBackground(m.optBoolean("on"))
+                if (m.optBoolean("ask")) askBackgroundPermissions()
+            }
+        }
+    }
+
+    /* ---------------- Collecte écran éteint ---------------- */
+
+    /**
+     * Allume ou coupe la collecte en arrière-plan : service au premier plan (processus gardé, processeur
+     * et Wi-Fi éveillés) et WebViews qui restent « visibles » pour Chromium, sans quoi bet261 et
+     * l'interface seraient ralenties (minuteurs bridés) dès que l'écran s'éteint.
+     */
+    private fun applyBackground(on: Boolean) {
+        background = on
+        collector.keepAlive = on
+        ui.keepAlive = on
+        val priority = if (on) WebView.RENDERER_PRIORITY_IMPORTANT else WebView.RENDERER_PRIORITY_BOUND
+        collector.setRendererPriorityPolicy(priority, false)
+        ui.setRendererPriorityPolicy(priority, false)
+        try {
+            if (on) CollectService.start(this) else CollectService.stop(this)
+        } catch (_: Exception) {
+            // Android 12+ refuse de démarrer un service au premier plan depuis l'arrière-plan : réessayé au prochain retour
+            background = false
+            collector.keepAlive = false
+            ui.keepAlive = false
+        }
+    }
+
+    /** Demandé seulement après un geste de l'utilisateur (bouton « Ouvrir bet261 » ou réglage), une fois chacun. */
+    private fun askBackgroundPermissions() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            // L'exemption de batterie est demandée après la réponse : deux fenêtres système à la fois se gênent
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_BACKGROUND)
+            return
+        }
+        askBatteryExemption()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_BACKGROUND) askBatteryExemption()
+    }
+
+    /** Sans cette exemption, certains téléphones (TECNO, Infinix, Xiaomi…) coupent l'appli écran éteint malgré le service. */
+    @SuppressLint("BatteryLife")
+    private fun askBatteryExemption() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName) || prefs.getBoolean("askedBattery", false)) return
+        prefs.edit().putBoolean("askedBattery", true).apply()
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
         }
     }
 
@@ -446,6 +514,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // L'écran de l'appli porte le collecteur : sans lui, le service n'a plus de raison d'être
+        if (background && !isChangingConfigurations) CollectService.stop(this)
         ui.destroy()
         collector.destroy()
         super.onDestroy()

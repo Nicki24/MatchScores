@@ -1,14 +1,16 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { Globe, Radar, TriangleAlert } from "lucide-react";
 import { db } from "../db";
-import { sendNative, useRuntime } from "../runtime";
+import { BACKGROUND_SETTING, sendNative, setBackgroundCollect, useRuntime } from "../runtime";
 import { useSetting, useTick } from "./hooks";
 import { ago, Button, Card, Pill, Section, Toggle } from "./kit";
 
 export function CollectPage({ onDemo }: { onDemo: () => void }) {
   const rt = useRuntime();
   useTick(5000);
-  const [keepAwake, setKeepAwake] = useSetting("keepAwake", true);
+  const [background] = useSetting(BACKGROUND_SETTING, true);
+  // Avec la collecte écran éteint, garder l'écran allumé ne sert plus qu'à regarder la page : coupé par défaut
+  const [keepAwake, setKeepAwake] = useSetting("keepAwake", false);
   const [replay, setReplay] = useSetting("replay", false);
   const today = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
   const stats = useLiveQuery(async () => {
@@ -41,6 +43,7 @@ export function CollectPage({ onDemo }: { onDemo: () => void }) {
 
   const open = () => {
     sendNative({ t: "keepAwake", on: keepAwake });
+    if (background) void setBackgroundCollect(true, true);
     sendNative({ t: "showCollector", show: true });
   };
 
@@ -62,7 +65,10 @@ export function CollectPage({ onDemo }: { onDemo: () => void }) {
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-slate-300">
           <li>Touche « Ouvrir bet261 » : le site s'affiche dans l'appli.</li>
           <li>Va dans Virtuels → Football → English League. Pas besoin de te connecter.</li>
-          <li>Laisse la page ouverte : les matchs, cotes, résultats et le classement sont relevés pendant que tu navigues.</li>
+          <li>
+            Les matchs, cotes, résultats et le classement sont relevés en continu
+            {background ? ", même écran éteint ou appli en arrière-plan (notification « Collecte bet261 en cours »)." : " tant que l'appli reste ouverte à l'écran."}
+          </li>
           <li>Touche « ← Analyse » en haut pour revenir aux matchs.</li>
         </ol>
         <Button className="mt-4 w-full" variant="primary" onClick={open} testId="open-collector">
@@ -91,8 +97,15 @@ export function CollectPage({ onDemo }: { onDemo: () => void }) {
       <Section title="Options">
         <Card className="px-4 py-2">
           <Toggle
+            label="Collecte écran éteint"
+            hint="Continue quand l'écran s'éteint ou que tu changes d'appli, avec une notification permanente. Pour la couper : ce réglage, « Arrêter » dans la notification, ou fermer l'appli depuis les applis récentes."
+            checked={background}
+            onChange={(v) => void setBackgroundCollect(v, v)}
+            testId="background-collect"
+          />
+          <Toggle
             label="Garder l'écran allumé pendant la collecte"
-            hint="La collecte s'arrête quand le téléphone se met en veille."
+            hint={background ? "Inutile avec la collecte écran éteint, sauf pour regarder la page bet261." : "Sans collecte écran éteint, la collecte s'arrête quand le téléphone se met en veille."}
             checked={keepAwake}
             onChange={(v) => {
               setKeepAwake(v);

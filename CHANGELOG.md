@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 2026-12-31 (collecte écran éteint)
+
+Solution retenue à la place d'un serveur en ligne : même gain de batterie (l'écran, premier poste de
+consommation, peut s'éteindre), sans frais, sans envoyer de données hors du téléphone, sans accès
+automatisé depuis une adresse hors de Madagascar.
+- **Service Android au premier plan** (`CollectService`) avec notification « Collecte bet261 en cours » et
+  bouton « Arrêter » : processus gardé, verrou de veille partiel (processeur éveillé, garde-fou 24 h) et
+  verrou Wi-Fi ; un service au premier plan garde l'accès réseau pendant la veille profonde (Doze).
+- **WebViews gardées « visibles »** (`KeepAliveWebView`) et moteur de rendu prioritaire pendant la collecte
+  écran éteint : sinon Chromium bride les minuteurs de bet261 et de l'interface dès que l'écran s'éteint.
+- Réglage **« Collecte écran éteint »** (onglet Collecte, activé par défaut), réappliqué dès que bet261 est
+  chargé. Au premier « Ouvrir bet261 » : autorisation des notifications puis, une seule fois, exemption
+  d'économie de batterie (TECNO/Infinix coupent sinon les applis écran éteint).
+  « Garder l'écran allumé » est désormais coupé par défaut.
+- Le service s'arrête avec le réglage, le bouton de la notification ou l'appli fermée depuis les applis récentes.
+- Test émulateur ajouté : service actif, puis appli en arrière-plan et écran éteint pendant une journée
+  complète ; ses matchs doivent arriver dans la base sans rallumer l'écran.
+
 ## 2026-12-22 (nouvelle identité visuelle : logo anneau 1·X·2)
 
 - **Logo** « anneau 1 · X · 2 » : icône Android adaptative (+ monochrome pour les icônes à thème

@@ -4,7 +4,8 @@
 //  3. résultats et classement sont affichés ; captures d'écran à chaque étape ;
 //  4. même vérification quand les matchs viennent d'une iframe d'une autre origine, puis du texte affiché seul ;
 //  5. les pronostics (issue la plus probable, moins risqués, bilan) sont affichés ;
-//  6. le relevé de diagnostic est enregistré dans Téléchargements/MatchScores.
+//  6. le relevé de diagnostic est enregistré dans Téléchargements/MatchScores ;
+//  7. écran éteint et appli en arrière-plan, la collecte continue (service au premier plan).
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import WebSocket from "ws";
@@ -96,6 +97,9 @@ const openInCollector = (mode) => adb("shell", "am", "start", "-n", `${PKG}/.Mai
 
 try {
   adb("shell", "am", "force-stop", PKG);
+  // Comme un utilisateur qui a accepté les deux demandes de la collecte écran éteint : pas de dialogue système pendant le test
+  adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS");
+  adb("shell", "dumpsys", "deviceidle", "whitelist", `+${PKG}`);
   // Le jeu en iframe vient d'une autre origine (127.0.0.1:4173), relayée vers le site de test de la machine hôte
   adb("reverse", "tcp:4173", "tcp:4173");
   openInCollector("api");
@@ -283,6 +287,29 @@ try {
   if (JSON.stringify(releve).includes("+261 34 00 000 00")) throw new Error("le relevé contient des données de compte");
   await screencap("11-releve");
   adb("shell", "input", "keyevent", "4");
+
+  // Collecte écran éteint : service au premier plan actif, puis appli en arrière-plan et écran éteint
+  // pendant toute une journée ; ses matchs doivent arriver dans la base sans que l'écran se rallume.
+  const service = await waitFor(async () => ({ ok: adb("shell", "dumpsys", "activity", "services", PKG).includes("CollectService") }), 30_000, "service de collecte");
+  step("collecte écran éteint : service au premier plan actif", service);
+  await ui.click('[data-testid="tab-matches"]');
+  const before = (await truth()).round;
+  adb("shell", "input", "keyevent", "3"); // accueil
+  await sleep(1000);
+  adb("shell", "input", "keyevent", "223"); // veille : écran éteint
+  const offAt = Date.now();
+  const dark = await waitFor(async () => {
+    const t = await truth();
+    if (t.round <= before) return { ok: false, waiting: `journée ${t.round}` };
+    const n = await idb(`return (await all("matches")).filter((m) => m.round === ${t.round} && m.source_id === "bet261").length;`);
+    const screen = adb("shell", "dumpsys", "power").match(/mWakefulness=(\w+)/)?.[1];
+    return { ok: n >= t.matches.length && screen !== "Awake", round: t.round, matches: n, screen };
+  }, 180_000, "collecte écran éteint");
+  step("collecte écran éteint : journée suivante enregistrée sans rallumer l'écran", { ...dark, secondes: Math.round((Date.now() - offAt) / 1000) });
+  adb("shell", "input", "keyevent", "224"); // réveil
+  adb("shell", "wm", "dismiss-keyguard");
+  adb("shell", "am", "start", "-n", `${PKG}/.MainActivity`);
+  await sleep(1500);
 
   const counts = await idb(`return { raw: await count("raw_captures"), matches: await count("matches"), odds: await count("odds"), standings: await count("standings"), cycles: await count("cycles") };`);
   step("base locale", counts);
