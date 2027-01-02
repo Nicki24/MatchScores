@@ -1,12 +1,12 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowLeft, Radio } from "lucide-react";
 import { db } from "../db";
-import { computeTable, favourite, headToHead, marketLabel, marketsOf, pct, selectionLabel, teamForm } from "../core/analysis";
+import { favourite, headToHead, marketLabel, marketsOf, pct, selectionLabel, teamForm } from "../core/analysis";
 import { teamKey } from "../core/normalize/util";
 import { openingMarkets, outcomeOf, predict } from "../core/predict";
 import type { MatchRow } from "../core/types";
-import { useLatestStandings, useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
-import { Button, Card, choiceLabel, ConfidencePill, Countdown, cx, Empty, FormChips, fmtDateTime, fmtTime, Notice, OddsBar, Pill, scoreLabel, Section } from "./kit";
+import { useLiveTable, useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
+import { Button, Card, choiceLabel, ConfidencePill, Countdown, cx, Empty, FormChips, ago, fmtDateTime, fmtTime, Notice, OddsBar, Pill, scoreLabel, Section } from "./kit";
 
 const COLORS: Record<string, string> = { "1": "var(--color-home)", X: "var(--color-draw)", "2": "var(--color-away)" };
 
@@ -157,45 +157,96 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
   );
 }
 
+/** Heure de coup d'envoi (sinon première lecture) : ordre réel des journées, même relues plus tard. */
+const playedAt = (m: MatchRow) => m.kickoff_at ?? m.first_seen_at;
+
 export function ResultsPage({ onOpen }: { onOpen: (key: string) => void }) {
   const [source] = useViewSource();
-  const matches = useMatches(source);
-  const finished = (matches ?? []).filter((m) => m.status === "finished").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 120);
-  if (matches && !finished.length) return <Empty title="Aucun résultat enregistré">Les scores s'ajoutent quand la page des résultats (ou la fin des matchs) est visible dans la collecte.</Empty>;
+  const matches = useMatches(source, 800);
+  useTick(5000);
+  const now = Date.now();
+  const started = (m: MatchRow) => Date.parse(playedAt(m)) <= now;
+  // Plus récents d'abord, par coup d'envoi : une ancienne journée relue sur la page ne remonte plus en tête.
+  // Jamais de score avant le coup d'envoi de son match.
+  const finished = (matches ?? [])
+    .filter((m) => m.status === "finished" && m.home_score != null && started(m))
+    .sort((a, b) => playedAt(b).localeCompare(playedAt(a)) || (b.round ?? 0) - (a.round ?? 0))
+    .slice(0, 120);
+  // Journée commencée dont le résultat n'est pas encore arrivé (au plus 5 min)
+  const playing = (matches ?? [])
+    .filter((m) => m.status !== "finished" && m.kickoff_at && started(m) && now - Date.parse(m.kickoff_at) < 5 * 60_000)
+    .sort((a, b) => a.home_team.localeCompare(b.home_team));
+  if (matches && !finished.length && !playing.length)
+    return <Empty title="Aucun résultat enregistré">Les scores s'ajoutent dès le coup d'envoi de chaque journée, tant que bet261 est ouvert dans l'onglet Collecte.</Empty>;
+  const row = (m: MatchRow, live: boolean) => (
+    <div
+      key={m.key}
+      data-testid={live ? "playing-row" : "result-row"}
+      className="grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-2 text-sm"
+      onClick={() => onOpen(m.key)}
+    >
+      <span className="truncate text-right">{m.home_team}</span>
+      {live ? (
+        <span className="rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-200 tabular">{m.home_score != null ? `${m.home_score} - ${m.away_score}` : "en cours"}</span>
+      ) : (
+        <span className="rounded-md bg-ink-700 px-2 py-0.5 font-display font-bold tabular">
+          {m.home_score} - {m.away_score}
+        </span>
+      )}
+      <span className="truncate">{m.away_team}</span>
+    </div>
+  );
   return (
     <div>
+      {groupByRound(playing).map(([title, ms]) => (
+        <Section key={`live-${title}`} title={title} right={<Pill tone="red">En cours · résultat en attente</Pill>}>
+          <Card className="divide-y divide-white/5">{ms.map((m) => row(m, true))}</Card>
+        </Section>
+      ))}
       {groupByRound(finished).map(([title, ms]) => (
-        <Section key={title} title={title}>
-          <Card className="divide-y divide-white/5">
-            {ms.map((m) => (
-              <div key={m.key} data-testid="result-row" className="grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-2 text-sm" onClick={() => onOpen(m.key)}>
-                <span className="truncate text-right">{m.home_team}</span>
-                <span className="rounded-md bg-ink-700 px-2 py-0.5 font-display font-bold tabular">
-                  {m.home_score} - {m.away_score}
-                </span>
-                <span className="truncate">{m.away_team}</span>
-              </div>
-            ))}
-          </Card>
+        <Section key={title} title={title} right={<span className="shrink-0 text-xs text-slate-400 tabular">{fmtTime(playedAt(ms[0]))}</span>}>
+          <Card className="divide-y divide-white/5">{ms.map((m) => row(m, false))}</Card>
         </Section>
       ))}
     </div>
   );
 }
 
+/** 3, 4, 5, 9 → « 3–5, 9 » */
+export function compactRounds(rs: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < rs.length; ) {
+    let j = i;
+    while (j + 1 < rs.length && rs[j + 1] === rs[j] + 1) j++;
+    out.push(j > i ? `${rs[i]}–${rs[j]}` : String(rs[i]));
+    i = j + 1;
+  }
+  return out.join(", ");
+}
+
 export function StandingsPage() {
   const [source] = useViewSource();
-  const latest = useLatestStandings(source);
-  const matches = useMatches(source);
-  const computed = latest && latest.length === 0 && matches ? computeTable(matches) : [];
-  const rows = latest?.length
-    ? latest.map((r) => ({ ...r, form: r.form ?? "" }))
-    : computed.map((r) => ({ ...r, form: r.form.join(""), key: r.team }));
-  if (!rows.length) return <Empty title="Classement indisponible">Il apparaît dès qu'un classement ou des résultats ont été collectés.</Empty>;
+  const table = useLiveTable(source);
+  const rows = table?.rows ?? [];
+  if (table && !rows.length) return <Empty title="Classement indisponible">Il apparaît dès que des résultats ou un classement ont été collectés.</Empty>;
+  if (!table) return null;
+  const sourceLine =
+    table.baseRound === 0
+      ? "Calculé avec les résultats collectés de la saison."
+      : table.round > table.baseRound
+        ? `Classement lu sur bet261 après la journée ${table.baseRound}, mis à jour avec les résultats des journées ${table.baseRound + 1}–${table.round}.`
+        : `Classement lu sur bet261 ${ago(table.baseAt)}.`;
   return (
-    <Section
-      title={latest?.length ? `Classement${latest[0].league ? ` — ${latest[0].league}` : ""}${latest[0].round ? ` · après la journée ${latest[0].round}` : ""}` : "Classement recalculé avec les résultats collectés"}
-    >
+    <Section title={`Classement${table.league ? ` — ${table.league}` : ""}${table.round ? ` · après la journée ${table.round}` : ""}`}>
+      <p className="mb-2 px-1 text-xs text-slate-400" data-testid="standings-source">
+        {sourceLine}
+      </p>
+      {table.missingRounds.length > 0 && (
+        <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100" data-testid="standings-missing">
+          Incomplet : il manque des résultats {table.missingRounds.length === 1 ? "de la journée" : "des journées"} {compactRounds(table.missingRounds)} (collecte
+          interrompue). Pour le recaler, affiche une fois la page Classement de l'English League dans l'onglet Collecte.
+        </div>
+      )}
       <Card className="overflow-x-auto">
         <table className="w-full text-sm tabular" data-testid="standings">
           <thead className="text-[11px] uppercase text-slate-500">
@@ -213,14 +264,14 @@ export function StandingsPage() {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.key} className="border-t border-white/5 [&>td]:px-2 [&>td]:py-1.5 [&>td]:text-right [&>td:nth-child(2)]:text-left">
+              <tr key={r.team} className="border-t border-white/5 [&>td]:px-2 [&>td]:py-1.5 [&>td]:text-right [&>td:nth-child(2)]:text-left">
                 <td className="text-slate-400">{r.position}</td>
                 <td className="whitespace-nowrap font-medium">{r.team}</td>
                 <td>{r.played}</td>
                 <td className="hidden min-[480px]:table-cell">{r.won ?? "—"}</td>
                 <td className="hidden min-[480px]:table-cell">{r.drawn ?? "—"}</td>
                 <td className="hidden min-[480px]:table-cell">{r.lost ?? "—"}</td>
-                <td>{r.goals_for - r.goals_against}</td>
+                <td>{table.goalsUnknown ? "—" : r.goals_for - r.goals_against}</td>
                 <td className="font-bold">{r.points}</td>
                 <td>
                   <FormChips form={r.form} />
@@ -238,7 +289,7 @@ export function MatchDetail({ matchKey, onClose }: { matchKey: string; onClose: 
   const m = useLiveQuery(() => db.matches.get(matchKey), [matchKey]);
   const odds = useLiveQuery(() => db.odds.where("match_key").equals(matchKey).toArray(), [matchKey]);
   const all = useMatches(m?.source_id ?? "", 2000);
-  const standings = useLatestStandings(m?.source_id ?? "");
+  const table = useLiveTable(m?.source_id ?? "");
   if (!m) return null;
   const markets = marketsOf(odds ?? []);
   // Match terminé : le pronostic d'avant-match (premières cotes relevées), comparé au résultat
@@ -246,7 +297,7 @@ export function MatchDetail({ matchKey, onClose }: { matchKey: string; onClose: 
   const pred = predict(finished ? openingMarkets(odds ?? []) : markets);
   const forms = [teamForm(m.home_team, all ?? [], m), teamForm(m.away_team, all ?? [], m)];
   const h2h = headToHead(m.home_team, m.away_team, (all ?? []).filter((x) => x.key !== m.key));
-  const lastStand = (standings ?? []).reduce<Record<string, number>>((acc, r) => {
+  const lastStand = (table?.rows ?? []).reduce<Record<string, number>>((acc, r) => {
     const k = teamKey(r.team);
     acc[k] = r.position;
     return acc;

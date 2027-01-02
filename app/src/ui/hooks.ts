@@ -1,8 +1,9 @@
 import { useLiveQuery } from "dexie-react-hooks";
+import { liveTable, type LiveTable } from "../core/liveTable";
 import { useEffect, useState } from "react";
 import { db } from "../db";
 import { setSetting } from "../core/store";
-import type { MatchRow, OddsRow, StandingRow } from "../core/types";
+import type { MatchRow, OddsRow } from "../core/types";
 
 /** Source affichée : réglage, sinon celle qui a des données (bet261 en priorité). */
 export function useViewSource(): [string, (id: string) => void] {
@@ -35,18 +36,19 @@ export function useMatches(source: string, limit = 600): MatchRow[] | undefined 
   );
 }
 
-/** Dernier classement enregistré d'une source (même ligue, saison et journée), trié par position. */
-export function useLatestStandings(source: string): StandingRow[] | undefined {
-  return useLiveQuery(async () => {
-    const last = await db.standings
-      .orderBy("captured_at")
-      .reverse()
-      .filter((r) => r.source_id === source)
-      .first();
-    if (!last) return [];
-    const rows = await db.standings.where("[source_id+league+season]").equals([source, last.league, last.season]).toArray();
-    return rows.filter((r) => r.round === last.round).sort((a, b) => a.position - b.position);
-  }, [source]);
+/**
+ * Classement du moment : dernier classement lu dans la saison en cours + résultats collectés depuis
+ * (voir core/liveTable). Recalculé à chaque nouveau résultat et au moins toutes les 15 s.
+ */
+export function useLiveTable(source: string): LiveTable | undefined {
+  const matches = useMatches(source, 800);
+  const snapshots = useLiveQuery(
+    () => db.standings.where("captured_at").above(new Date(Date.now() - 3 * 3600_000).toISOString()).filter((r) => r.source_id === source).toArray(),
+    [source],
+  );
+  useTick(15_000);
+  if (!matches || !snapshots) return undefined;
+  return liveTable(matches, snapshots, Date.now());
 }
 
 export function useOddsFor(keys: string[]): Map<string, OddsRow[]> | undefined {

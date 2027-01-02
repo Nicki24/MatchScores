@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 2027-01-02 (Résultats et Classement à jour)
+
+- **Classement du moment** (`core/liveTable.ts`). bet261 n'envoie aucun classement dans son API (points et
+  positions des équipes toujours à 0) : l'appli ne le lit que sur la page Classement de bet261. Ce classement
+  lu était affiché tel quel, même des journées ou une saison plus tard (une saison dure ~76 min). Désormais :
+  dernier classement lu DANS LA SAISON EN COURS + résultats collectés des journées suivantes ; sans classement
+  lu, calculé avec les résultats de la saison. Saison reconnue à son début estimé (coup d'envoi − (journée − 1)
+  × 2 min), même après une coupure de collecte. Journées manquantes signalées, avec la marche à suivre pour
+  recaler. Ordre exact de bet261 gardé quand le classement lu est à jour. Même classement dans le détail d'un match.
+- **Résultats** triés par coup d'envoi (plus récent en tête) au lieu de la dernière mise à jour : une ancienne
+  journée relue sur la page ne remonte plus au-dessus de la dernière. Heure de la journée affichée ; journée
+  commencée dont le résultat n'est pas encore arrivé affichée « en cours ». Aucun score avant le coup d'envoi.
+- Tests : classement du moment (8).
+
 ## 2026-12-31 (collecte écran éteint)
 
 Solution retenue à la place d'un serveur en ligne : même gain de batterie (l'écran, premier poste de
