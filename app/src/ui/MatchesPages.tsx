@@ -4,6 +4,7 @@ import { db } from "../db";
 import { favourite, headToHead, marketLabel, marketsOf, pct, selectionLabel, teamForm } from "../core/analysis";
 import { teamKey } from "../core/normalize/util";
 import { openingMarkets, outcomeOf, predict } from "../core/predict";
+import { currentAndNextRound } from "../core/upcoming";
 import type { MatchRow } from "../core/types";
 import { useLiveTable, useMatches, useOddsFor, useTick, useViewSource } from "./hooks";
 import { Button, Card, choiceLabel, ConfidencePill, Countdown, cx, Empty, FormChips, ago, fmtDateTime, fmtTime, Notice, OddsBar, Pill, scoreLabel, Section } from "./kit";
@@ -32,14 +33,18 @@ export function groupByRound(ms: MatchRow[]) {
   return [...groups.entries()];
 }
 
+/** Match commencé (direct, ou coup d'envoi passé sans résultat encore arrivé). */
+const isPlaying = (m: MatchRow, now: number) => m.status === "live" || (m.kickoff_at != null && Date.parse(m.kickoff_at) <= now);
+
 export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: string) => void; onCollect: () => void; onDemo: () => void }) {
   const [source] = useViewSource();
   const matches = useMatches(source);
   useTick(15_000);
   const now = Date.now();
-  const upcoming = (matches ?? [])
-    .filter((m) => m.status !== "finished" && Date.parse(m.updated_at) > now - 20 * 60_000)
-    .sort((a, b) => (a.kickoff_at ?? "").localeCompare(b.kickoff_at ?? "") || (a.round ?? 0) - (b.round ?? 0));
+  // Comme bet261 : la journée en cours (coup d'envoi passé depuis moins de 3 min, résultat pas encore
+  // arrivé) puis la prochaine journée ouverte. Avant, tout match non terminé relu récemment restait affiché :
+  // une journée déjà jouée dont le résultat n'avait pas été rattaché restait figée en tête.
+  const upcoming = currentAndNextRound(matches ?? [], now);
   const odds = useOddsFor(upcoming.map((m) => m.key));
 
   if (matches && matches.length === 0) {
@@ -82,7 +87,7 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
           title={title}
           right={
             <span className="shrink-0 text-xs text-slate-400">
-              {ms[0].status === "live" ? `${ms.length} matchs` : <Countdown at={ms[0].kickoff_at} />}
+              {isPlaying(ms[0], now) ? `${ms.length} matchs` : <Countdown at={ms[0].kickoff_at} />}
             </span>
           }
         >
@@ -99,7 +104,7 @@ export function MatchesPage({ onOpen, onCollect, onDemo }: { onOpen: (key: strin
                         {m.home_team}
                       </div>
                       <div className="flex shrink-0 flex-col items-center text-xs text-slate-400">
-                        {m.status === "live" ? (
+                        {isPlaying(m, now) ? (
                           <>
                             <Pill tone="red">
                               <Radio className="h-3 w-3" /> Direct

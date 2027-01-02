@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextRoundUpcoming } from "../../app/src/core/upcoming";
+import { currentAndNextRound, nextRoundUpcoming } from "../../app/src/core/upcoming";
 import type { MatchRow } from "../../app/src/core/types";
 
 const T0 = Date.parse("2026-12-20T16:00:00.000Z"); // « maintenant » de référence
@@ -85,5 +85,36 @@ describe("nextRoundUpcoming — n'afficher que la prochaine journée (comme bet2
   it("sans donnée API, le texte affiché reste utilisé (repli)", () => {
     const rows: MatchRow[] = [match({ key: "dom", round: 7, home_team: "A", away_team: "B", kickoff_at: "2026-12-20T16:05:00.000Z", methods: ["D"] })];
     expect(nextRoundUpcoming(rows, T0).map((m) => m.key)).toEqual(["dom"]);
+  });
+});
+
+describe("currentAndNextRound — onglet Matchs", () => {
+  const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+  it("une journée déjà jouée, restée « scheduled » et relue à l'instant, n'est plus affichée", () => {
+    const rows: MatchRow[] = [
+      // Journée 20 jouée il y a 10 min, résultat jamais rattaché, relue sur la page il y a 30 s
+      match({ key: "old", round: 20, home_team: "London Reds", away_team: "Leeds", kickoff_at: at(-10), updated_at: at(-0.5) }),
+      match({ key: "oldlive", round: 20, home_team: "Spurs", away_team: "Brighton", kickoff_at: at(-10), status: "live", updated_at: at(-0.5) }),
+      // Journée 25 : prochaine journée ouverte
+      match({ key: "next", round: 25, home_team: "Liverpool", away_team: "A. Villa", kickoff_at: at(1) }),
+    ];
+    expect(currentAndNextRound(rows, T0).map((m) => m.key)).toEqual(["next"]);
+  });
+
+  it("garde la journée en cours (< 3 min) avant la prochaine, sans journée plus ancienne", () => {
+    const rows: MatchRow[] = [
+      match({ key: "prev", round: 23, home_team: "Everton", away_team: "Wolves", kickoff_at: at(-2.5) }),
+      match({ key: "cur", round: 24, home_team: "Spurs", away_team: "Brighton", kickoff_at: at(-0.5), status: "live", home_score: 1, away_score: 0 }),
+      match({ key: "next", round: 25, home_team: "Liverpool", away_team: "A. Villa", kickoff_at: at(1.5) }),
+    ];
+    expect(currentAndNextRound(rows, T0).map((m) => m.key)).toEqual(["cur", "next"]);
+  });
+
+  it("une journée terminée disparaît dès son résultat", () => {
+    const rows: MatchRow[] = [
+      match({ key: "done", round: 24, home_team: "Spurs", away_team: "Brighton", kickoff_at: at(-0.5), status: "finished", home_score: 1, away_score: 0 }),
+      match({ key: "next", round: 25, home_team: "Liverpool", away_team: "A. Villa", kickoff_at: at(1.5) }),
+    ];
+    expect(currentAndNextRound(rows, T0).map((m) => m.key)).toEqual(["next"]);
   });
 });

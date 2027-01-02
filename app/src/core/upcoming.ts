@@ -41,3 +41,17 @@ export function nextRoundUpcoming(matches: MatchRow[], now: number = Date.now())
 
   return [...picked].sort((a, b) => (a.kickoff_at ?? "").localeCompare(b.kickoff_at ?? "") || (a.round ?? 0) - (b.round ?? 0));
 }
+
+/**
+ * Onglet Matchs : journée en cours (la plus récente commencée, < 3 min, sans résultat) + prochaine journée
+ * ouverte. Avant, tout match non terminé relu récemment restait affiché : une journée déjà jouée dont le
+ * résultat n'avait pas été rattaché restait figée en tête (relue toutes les minutes sur la page).
+ */
+export function currentAndNextRound(matches: MatchRow[], now: number = Date.now()): MatchRow[] {
+  const next = nextRoundUpcoming(matches, now);
+  const started = matches.filter((m) => m.status !== "finished" && m.kickoff_at && Date.parse(m.kickoff_at) <= now && now - Date.parse(m.kickoff_at) < 3 * 60_000);
+  const latest = started.reduce<string | undefined>((a, m) => (!a || m.kickoff_at! > a ? m.kickoff_at : a), undefined);
+  const live = started.filter((m) => m.kickoff_at === latest && !next.includes(m));
+  return [...live, ...next].sort((a, b) => (a.kickoff_at ?? "").localeCompare(b.kickoff_at ?? "") || (a.round ?? 0) - (b.round ?? 0));
+}
+

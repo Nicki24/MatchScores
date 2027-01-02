@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 2027-01-02 (onglet Matchs : journée du moment)
+
+- L'onglet Matchs gardait tout match « non terminé » relu dans les 20 dernières minutes : une journée déjà
+  jouée dont le résultat n'avait pas été rattaché restait figée en tête (la page la relit chaque minute).
+  Il affiche désormais, comme bet261, la journée en cours (coup d'envoi passé depuis moins de 3 min,
+  résultat pas encore arrivé, marquée « Direct ») puis la prochaine journée ouverte — même règle que les
+  Pronos (`currentAndNextRound`, `core/upcoming.ts`).
+- Tests : 3.
+
 ## 2027-01-02 (classement officiel bet261)
 
 - Le classement affiché différait de celui de bet261 : bet261 ne l'envoie (`/{instance}/ranking`) que quand
