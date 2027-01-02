@@ -92,3 +92,15 @@ export function buildPlayoutUrls(matches: MatchRow[], recentUrls: string[], now:
   const grace = opts.graceMs ?? 45_000;
   return unresolvedPlayoutRounds(matches, now - grace, opts).map((r) => playoutUrl(p.base, r, p.categoryOfRound.get(r) ?? p.category!, p.instance!));
 }
+
+/**
+ * Classement officiel de bet261 : `…/api/instantleagues/{instance}/ranking`. La page ne l'appelle que quand
+ * on ouvre son onglet Classement ; l'appli le demande donc elle-même une fois par journée (toutes les ~2 min),
+ * comme la page. L'URL exacte déjà vue l'emporte ; sinon composée depuis la base et l'instance.
+ */
+export function rankingUrl(urls: string[]): string | null {
+  const seen = [...urls].reverse().find((u) => API.test(u) && /\/\d+\/ranking\b/.test(u));
+  if (seen) return seen;
+  const p = bet261ApiParams(urls);
+  return p?.instance ? `${p.base}${p.instance}/ranking` : null;
+}

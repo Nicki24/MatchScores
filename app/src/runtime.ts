@@ -10,7 +10,7 @@ import { db, dbReady } from "./db";
 import type { CollectorMeta } from "./core/diagnostic";
 import { CaptureQueue } from "./core/captureQueue";
 import { getSetting, ingestCapture, pruneStorage, setSetting, type IngestResult } from "./core/store";
-import { buildPlayoutUrls } from "./core/replayPlan";
+import { buildPlayoutUrls, rankingUrl } from "./core/replayPlan";
 import type { CaptureKind } from "./core/types";
 import { defaultConfig, VirtualLeague } from "./core/sim/engine";
 import { apiResults, apiRound, apiStandings } from "./core/sim/payloads";
@@ -269,12 +269,34 @@ export function collectorWatchdog(emptyCycles: number, now: number): boolean {
   return true;
 }
 
+/* ---------- Classement officiel bet261 (une demande par journée) ---------- */
+
+let lastRankingAt = 0;
+export const RANKING_EVERY_MS = 2 * 60_000;
+/**
+ * bet261 n'envoie son classement que quand on ouvre son onglet Classement : sans lui, l'appli devait le
+ * reconstituer avec les résultats collectés, et il différait de celui de bet261. On le demande donc une fois
+ * par journée (comme la page), tant que la collecte reçoit des données.
+ */
+async function rankingTick() {
+  const now = Date.now();
+  if (now - lastRankingAt < RANKING_EVERY_MS - 5000) return;
+  if (!state.lastDataAt || now - Date.parse(state.lastDataAt) > 3 * 60_000) return;
+  const since = new Date(now - 3 * 3600_000).toISOString();
+  const urls = (await db.cycles.where("started_at").above(since).toArray()).filter((c) => c.url && c.source_id === COLLECTOR_SOURCE).map((c) => c.url!);
+  const url = rankingUrl(urls);
+  if (!url) return;
+  lastRankingAt = now;
+  sendNative({ t: "replay", urls: [url] });
+}
+
 /* ---------- Méthode B : relecture des adresses JSON repérées ---------- */
 
 async function replayTick() {
   // Besoin d'une page bet261 chargée : __msReplay rejoue via le fetch de la page (cookies inclus).
   if (!state.native || !state.collector.loadedOnce) return;
   await dbReady;
+  await rankingTick();
   const since = new Date(Date.now() - 30 * 60_000).toISOString();
   const cycles = await db.cycles.where("started_at").above(since).toArray();
   const recentUrls = cycles.filter((c) => c.url).map((c) => c.url!);

@@ -2,8 +2,9 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
 import { db } from "../db";
-import { buildDiagnostic, diagnosticFileName, RawSummary, type Bet261AdapterStats, type BiasReport, type PeriodicityTestReport, type ProvablyFairReport } from "../core/diagnostic";
+import { buildDiagnostic, diagnosticFileName, RawSummary, type Bet261AdapterStats, type BiasReport, type PeriodicityTestReport, type ProvablyFairReport, type StandingsDiagnostic } from "../core/diagnostic";
 import { marketsOf } from "../core/analysis";
+import { liveTable } from "../core/liveTable";
 import { detectBet261, normalizeBet261 } from "../core/normalize/bet261Adapter";
 import { biasMatches, playedRounds } from "../core/predict";
 import { METHOD_LABELS, retainedMethod, scoreMethods, type MethodScore } from "../core/quality";
@@ -255,6 +256,22 @@ export function SettingsPage() {
       .above(since)
       .filter((c) => c.source_id === "bet261")
       .toArray();
+    const snaps = await db.standings.where("captured_at").above(new Date(Date.now() - 3 * 3600_000).toISOString()).filter((r) => r.source_id === "bet261").toArray();
+    const shown = liveTable(history, snaps, Date.now());
+    const groups = new Map<string, typeof snaps>();
+    for (const r of snaps) groups.set(`${r.league}|${r.season}|${r.round}`, [...(groups.get(`${r.league}|${r.season}|${r.round}`) ?? []), r]);
+    const standings: StandingsDiagnostic = {
+      shown: { ...shown, rows: shown.rows.map((r) => ({ position: r.position, team: r.team, played: r.played, points: r.points })) },
+      snapshots: [...groups.values()]
+        .map((rows) => ({
+          round: rows[0].round,
+          capturedAt: rows.reduce((a, r) => (r.captured_at > a ? r.captured_at : a), ""),
+          teams: rows.length,
+          top: rows.sort((a, b) => a.position - b.position).slice(0, 5).map((r) => `${r.position}. ${r.team} ${r.points} pts (${r.played} J)`),
+        }))
+        .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))
+        .slice(0, 20),
+    };
     const screenshot = withShot ? await requestCollectorShot() : undefined;
     const report = buildDiagnostic({
       appVersion: `${APP_VERSION}${rt.nativeVersion ? ` (Android ${rt.nativeVersion})` : ""}`,
@@ -269,6 +286,7 @@ export function SettingsPage() {
       playedOutcomes,
       bet261Stats,
       biasMatches: biasInput,
+      standings,
     });
     setPf(report.provablyFair);
     setPeri(report.periodicityTest);

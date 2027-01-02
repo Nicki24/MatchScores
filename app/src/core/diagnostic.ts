@@ -115,6 +115,14 @@ export interface DiagnosticInput {
   bet261Stats?: Bet261AdapterStats;
   /** Matchs joués (score + probabilités d'avant-match) pour le Test C (écarts statistiques). */
   biasMatches?: BiasMatch[];
+  /** Classement affiché et classements lus sur bet261 (pour comparer avec l'écran de bet261). */
+  standings?: StandingsDiagnostic;
+}
+
+export interface StandingsDiagnostic {
+  shown: { round: number; baseRound: number; baseAt?: string; missingRounds: number[]; rows: { position: number; team: string; played: number; points: number }[] };
+  /** Classements lus (dernières 3 h) : journée, heure, tête du classement. */
+  snapshots: { round: number; capturedAt: string; teams: number; top: string[] }[];
 }
 
 export type { BiasReport };
@@ -189,6 +197,7 @@ export function buildDiagnostic(input: DiagnosticInput) {
     periodicityTest: runPeriodicity(input.playedOutcomes),
     biasTest: detectBias(input.biasMatches ?? []),
     bet261AdapterStats: input.bet261Stats ?? { detectedCaptures: 0, parsedMatchesFromPlayouts: 0, parseErrors: [] },
+    standings: input.standings ?? null,
     endpoints,
     websockets,
     pages,

@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 2027-01-02 (classement officiel bet261)
+
+- Le classement affiché différait de celui de bet261 : bet261 ne l'envoie (`/{instance}/ranking`) que quand
+  on ouvre SON onglet Classement. Sans lui, l'appli le reconstituait avec les résultats collectés, donc
+  faux dès qu'une partie de la saison manquait. L'appli demande désormais ce classement officiel elle-même,
+  une fois par journée (toutes les 2 min, comme la page), tant que la collecte reçoit des données
+  (`rankingUrl`, `rankingTick`). L'onglet Classement l'affiche tel quel (ordre et points de bet261) et
+  n'ajoute les résultats que pendant les ~2 min avant la lecture suivante.
+- Relevé : nouvelle section `standings` (classement affiché, sa source, classements lus avec leur heure)
+  pour comparer directement avec l'écran de bet261.
+- Tests : URL du classement (3), flux bet261 classement officiel → écran (3).
+
 ## 2027-01-02 (Résultats et Classement à jour)
 
 - **Classement du moment** (`core/liveTable.ts`). bet261 n'envoie aucun classement dans son API (points et

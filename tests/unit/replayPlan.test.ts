@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bet261ApiBase, bet261ApiParams, buildPlayoutUrls, playoutUrl, unresolvedPlayoutRounds } from "../../app/src/core/replayPlan";
+import { bet261ApiBase, bet261ApiParams, buildPlayoutUrls, playoutUrl, rankingUrl, unresolvedPlayoutRounds } from "../../app/src/core/replayPlan";
 import type { MatchRow } from "../../app/src/core/types";
 
 const API = "https://hg-event-api-prod.sporty-tech.net/api/instantleagues/";
@@ -97,5 +97,19 @@ describe("buildPlayoutUrls", () => {
     const rows = [match({ key: "a", round: 33, status: "scheduled", kickoff_at: min(0) })];
     expect(buildPlayoutUrls(rows, seen, T0 + 20_000)).toEqual([]);
     expect(buildPlayoutUrls(rows, seen, T0 + 50_000)).toHaveLength(1);
+  });
+});
+
+describe("rankingUrl (classement officiel bet261)", () => {
+  it("compose /{instance}/ranking depuis l'instance vue dans les URLs de la page", () => {
+    expect(rankingUrl([`${API}round/31/playout?eventCategoryId=182151&parentEventCategoryId=8035`])).toBe(`${API}8035/ranking`);
+    expect(rankingUrl([`${API}8035/matches`])).toBe(`${API}8035/ranking`);
+  });
+  it("reprend l'URL exacte déjà demandée par la page", () => {
+    expect(rankingUrl([`${API}8035/matches`, `${API}8035/ranking?eventCategoryId=182160`])).toBe(`${API}8035/ranking?eventCategoryId=182160`);
+  });
+  it("rien sans instance connue", () => {
+    expect(rankingUrl([`${API}round/32`])).toBeNull();
+    expect(rankingUrl([])).toBeNull();
   });
 });

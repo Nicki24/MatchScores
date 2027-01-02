@@ -147,3 +147,45 @@ describe("marketsOf : issues hors marché écartées", () => {
     expect(ms.find((x) => x.market === "CS")!.selections.map((x) => x.selection)).toEqual(["1:0"]);
   });
 });
+
+describe("classement officiel bet261 (/{instance}/ranking)", () => {
+  const rankingBody = (played: number, order: [string, number][]) =>
+    ({ teams: order.map(([name, points], i) => ({ name, points, position: i + 1, history: [], won: Math.floor(points / 3), draw: points % 3, lost: played - Math.floor(points / 3) - (points % 3) })) });
+  const playRound = async (r: number, ko: number, goals: [number, number][]) => {
+    const pairs = [["Everton", "Liverpool"], ["Leeds", "Spurs"]];
+    await ingest(`${API}/round/${r}`, { round: { expectedStart: iso(ko), roundNumber: 0, matches: pairs.map(([h, a], i) => apiMatch(r * 10 + i, r, h, a, [2, 3, 4])) } }, ko - 60_000);
+    await ingest(`${API}/round/${r}/playout`, { matches: pairs.map((_, i) => ({ id: r * 10 + i, entryPointId: 8035, goals: goals[i][0] + goals[i][1] ? [{ minute: 50, homeScore: goals[i][0], awayScore: goals[i][1] }] : [], expectedStart: SENTINEL })) }, ko);
+  };
+
+  it("affiche le classement de bet261 tel quel (ordre et points), pas un classement recalculé", async () => {
+    const { liveTable } = await import("../../app/src/core/liveTable");
+    await playRound(5, T0, [[1, 0], [0, 0]]);
+    // Classement officiel après la journée 5 (saison commencée avant la collecte)
+    await ingest(`${API}/8035/ranking`, rankingBody(5, [["Spurs", 11], ["Liverpool", 10], ["Leeds", 7], ["Everton", 6]]), T0 + 20_000);
+    const t = liveTable(await all(), await db.standings.toArray(), T0 + 30_000);
+    expect(t.baseRound).toBe(5);
+    expect(t.round).toBe(5);
+    expect(t.rows.map((r) => [r.team, r.points])).toEqual([["Spurs", 11], ["Liverpool", 10], ["Leeds", 7], ["Everton", 6]]);
+    expect(t.missingRounds).toEqual([]);
+  });
+
+  it("entre deux lectures du classement officiel, ajoute le résultat de la journée jouée", async () => {
+    const { liveTable } = await import("../../app/src/core/liveTable");
+    await playRound(5, T0, [[1, 0], [0, 0]]);
+    await ingest(`${API}/8035/ranking`, rankingBody(5, [["Spurs", 11], ["Liverpool", 10], ["Leeds", 7], ["Everton", 6]]), T0 + 20_000);
+    await playRound(6, T0 + 120_000, [[0, 2], [3, 1]]); // Liverpool et Leeds gagnent
+    const t = liveTable(await all(), await db.standings.toArray(), T0 + 130_000);
+    expect(t.baseRound).toBe(5);
+    expect(t.round).toBe(6);
+    expect(Object.fromEntries(t.rows.map((r) => [r.team, r.points]))).toEqual({ Spurs: 11, Liverpool: 13, Leeds: 10, Everton: 6 });
+  });
+
+  it("ignore le classement final de la saison précédente au début d'une nouvelle saison", async () => {
+    const { liveTable } = await import("../../app/src/core/liveTable");
+    await ingest(`${API}/8035/ranking`, rankingBody(38, [["Everton", 80], ["Leeds", 60], ["Spurs", 40], ["Liverpool", 20]]), T0 - 30_000);
+    await playRound(1, T0, [[2, 0], [1, 1]]);
+    const t = liveTable(await all(), await db.standings.toArray(), T0 + 10_000);
+    expect(t.baseRound).toBe(0);
+    expect(Object.fromEntries(t.rows.map((r) => [r.team, r.points]))).toEqual({ Everton: 3, Liverpool: 0, Leeds: 1, Spurs: 1 });
+  });
+});
